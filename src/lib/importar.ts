@@ -18,6 +18,8 @@ export type LinhaImport = {
   categoria: string;
   situacao: "novo" | "duplicado" | "ignorado";
   motivo?: string;
+  /** Nº do documento no extrato (quando o banco informa) */
+  doc?: string;
 };
 
 export type Destino = { tipo: "cartao"; cartao: number } | { tipo: "conta"; forma: string };
@@ -87,7 +89,7 @@ const valorCelula = (c: ExcelJS.CellValue): unknown => {
 
 // ---------------------------------------------------------------- leitores
 
-type Bruta = { data: string; texto: string; valor: number; parcelaAtual: number; parcelas: number };
+type Bruta = { data: string; texto: string; valor: number; parcelaAtual: number; parcelas: number; doc?: string };
 
 /** Planilha de fatura do Itaú/Credicard (colunas Data, Lançamento, Parcelamento, Valor). */
 async function lerXlsxItau(buf: ArrayBuffer): Promise<{ brutas: Bruta[]; info: InfoFatura }> {
@@ -163,6 +165,74 @@ function lerOfx(txt: string): Bruta[] {
   return out;
 }
 
+/** Decodifica texto do banco: tenta UTF-8 (tirando o BOM) e, se não for, usa Latin-1 (Windows). */
+function decodificar(buf: ArrayBuffer) {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^\uFEFF/, ""); }
+  catch { return new TextDecoder("latin1").decode(buf); }
+}
+
+/** Divide uma linha CSV respeitando aspas. */
+function dividir(linha: string, sep: string) {
+  const out: string[] = [];
+  let atual = "", aspas = false;
+  for (const ch of linha) {
+    if (ch === '"') aspas = !aspas;
+    else if (ch === sep && !aspas) { out.push(atual); atual = ""; }
+    else atual += ch;
+  }
+  out.push(atual);
+  return out.map((c) => c.trim());
+}
+
+/** CSV de extrato (Bradesco e parecidos): Data; Histórico/Descrição; [Docto]; Crédito; Débito  — ou uma coluna Valor com sinal. */
+function lerCsv(txt: string): Bruta[] {
+  const linhas = txt.split(/\r?\n/);
+  const out: Bruta[] = [];
+  let cols: { data: number; texto: number; doc: number; cred: number; deb: number; valor: number } | null = null;
+  let sep = ";";
+  for (const bruta of linhas) {
+    if (!cols) {
+      for (const sp of [";", ",", "\t"]) {
+        const t = dividir(bruta, sp).map((c) => semAcento(c).toLowerCase());
+        const iData = t.findIndex((c) => c === "data" || c.startsWith("data "));
+        const iTexto = t.findIndex((c) => /^(historico|descricao|lancamento|estabelecimento|titulo)/.test(c));
+        const iCred = t.findIndex((c) => c.startsWith("credito"));
+        const iDeb = t.findIndex((c) => c.startsWith("debito"));
+        const iValor = t.findIndex((c) => c === "valor" || c.startsWith("valor (") || c.startsWith("valor r$"));
+        if (iData >= 0 && iTexto >= 0 && ((iCred >= 0 && iDeb >= 0) || iValor >= 0)) {
+          sep = sp;
+          cols = { data: iData, texto: iTexto, doc: t.findIndex((c) => c.startsWith("docto") || c.startsWith("documento")),
+                   cred: iCred, deb: iDeb, valor: iValor };
+          break;
+        }
+      }
+      continue;
+    }
+    const c = dividir(bruta, sep);
+    const data = lerDataTexto(c[cols.data]);
+    if (!data) { if (out.length && !c.some(Boolean)) break; continue; } // linha vazia depois dos lançamentos = fim
+    const texto = c[cols.texto] ?? "";
+    let valor: number | null;
+    if (cols.cred >= 0 && cols.deb >= 0) {
+      const cr = lerNumero(c[cols.cred]) ?? 0, db = lerNumero(c[cols.deb]) ?? 0;
+      valor = db ? Math.abs(db) : cr ? -Math.abs(cr) : null; // positivo = saída
+    } else {
+      const v = lerNumero(c[cols.valor]);
+      valor = v === null ? null : -v;
+    }
+    if (valor === null || !texto) continue;
+    const doc = cols.doc >= 0 ? c[cols.doc] : "";
+    out.push({ data, texto, valor, parcelaAtual: 1, parcelas: 1, doc });
+  }
+  return out;
+}
+
+/** Descrições genéricas do banco (não identificam o estabelecimento): não servem para lembrar categoria. */
+export function descricaoGenerica(s: string) {
+  return /^(PIX (ENVIADO|RECEBIDO|QR CODE( DINAMICO| ESTATICO)?|TRANSF.*)|TRANSFERENCIA.*|TED.*|DOC .*|SAQUE.*|DEPOSITO.*|PAGAMENTO|PAGTO|COMPRA (CARTAO|DEBITO).*)$/
+    .test(semAcento(s).toUpperCase().trim());
+}
+
 // ---------------------------------------------------------------- categorias
 
 const REGRAS: [RegExp, string][] = [
@@ -184,7 +254,8 @@ const REGRAS: [RegExp, string][] = [
   [/ENERGIA|NEOENERGIA|CELPE|ENEL|LIGHT|SABESP|COMPESA|AGUA|ALUGUEL|CONDOMINIO|INTERNET|CLARO|VIVO|\bTIM\b|\bOI\b/, "Moradia"],
   [/IPVA|IPTU|DARF|DETRAN|RECEITA FEDERAL/, "Contas"],
   [/IGREJA|DIZIMO|DOACAO|OFERTA/, "Dízimo/Doações"],
-  [/SALARIO|PROVENTO|PAGTO SAL|FOLHA/, "Receita"],
+  [/SALARIO|PROVENTO|PAGTO SAL|FOLHA|C\/SAL|CONTA SALARIO|RENTAB|RENDIMENTO|PIX RECEBIDO|TED RECEBIDA|DOC RECEBIDO/, "Receita"],
+  [/FATURA|CARTAO DE CREDITO|PAGTO CARTAO|PAG CARTAO/, "Fatura do Cartão"],
 ];
 
 const ESSENCIAIS = new Set(["Mercado", "Saúde", "Moradia", "Contas", "Transporte", "Veiculo", "Educação", "Necessidades", "Pet"]);
@@ -203,8 +274,9 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
   let brutas: Bruta[];
   let info: InfoFatura = {};
   if (nome.endsWith(".xlsx")) ({ brutas, info } = await lerXlsxItau(buf));
-  else if (nome.endsWith(".ofx") || nome.endsWith(".qfx")) brutas = lerOfx(new TextDecoder("latin1").decode(buf));
-  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú/Credicard) ou o extrato em .ofx.");
+  else if (nome.endsWith(".ofx") || nome.endsWith(".qfx")) brutas = lerOfx(decodificar(buf));
+  else if (nome.endsWith(".csv") || nome.endsWith(".txt")) brutas = lerCsv(decodificar(buf));
+  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú/Credicard), o extrato em .ofx ou .csv (Bradesco).");
   if (!brutas.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é a fatura/extrato exportado pelo banco.");
 
   if (destino.tipo === "cartao") {
@@ -239,10 +311,11 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
       n: i, incluir: true, data: b.data, descricao, original: b.texto, valor,
       parcelaAtual: b.parcelaAtual, parcelas: b.parcelas, entrada,
       tipo: entrada ? "Renda" : "Desejos", categoria: "", situacao: "novo",
+      doc: b.doc || undefined,
     };
 
     // categoria: primeiro o que você já escolheu antes, depois as palavras-chave
-    const lembrada = aprendidas.get(chaveDescricao(descricao));
+    const lembrada = descricaoGenerica(descricao) ? undefined : aprendidas.get(chaveDescricao(descricao));
     if (lembrada) { linha.categoria = lembrada.categoria; linha.tipo = entrada ? "Renda" : lembrada.tipo; }
     else {
       const regra = REGRAS.find(([re]) => re.test(textoUp));
@@ -255,6 +328,12 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
     if (destino.tipo === "cartao" && entrada) {
       linha.incluir = false; linha.situacao = "ignorado";
       linha.motivo = /PAGAMENTO|PAGTO/.test(textoUp) ? "pagamento da fatura" : "crédito/estorno";
+      return linha;
+    }
+
+    if (destino.tipo === "conta" && !entrada && /FATURA|CARTAO DE CREDITO|PAGTO CARTAO|PAG CARTAO/.test(textoUp)) {
+      linha.incluir = false; linha.situacao = "ignorado";
+      linha.motivo = "pagamento de fatura (as compras entram pela fatura do cartão)";
       return linha;
     }
 
@@ -304,10 +383,11 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
     } else {
       await q(`INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, fatura)
                VALUES ($1,$2,$3,$4,$5,$6,true,$7,'importacao',$8)`,
-        [l.data, desc, tipo, l.valor, l.categoria, forma, desc !== l.original ? l.original.slice(0, 200) : "", mesFatura]);
+        [l.data, desc, tipo, l.valor, l.categoria, forma,
+         [desc !== l.original ? l.original : "", l.doc ? `Docto ${l.doc}` : ""].filter(Boolean).join(" · ").slice(0, 200), mesFatura]);
       nLanc++;
     }
-    if (l.categoria) {
+    if (l.categoria && !descricaoGenerica(desc)) {
       await q(`INSERT INTO regras_categoria (chave, categoria, tipo) VALUES ($1,$2,$3)
                ON CONFLICT (chave) DO UPDATE SET categoria=EXCLUDED.categoria, tipo=EXCLUDED.tipo`,
         [chaveDescricao(desc), l.categoria, tipo]);

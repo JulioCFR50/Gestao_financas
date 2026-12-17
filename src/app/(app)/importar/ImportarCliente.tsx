@@ -24,12 +24,22 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
   const alterar = (n: number, campo: keyof LinhaImport, valor: unknown) =>
     setLinhas((ls) => ls.map((l) => (l.n === n ? { ...l, [campo]: valor } : l)));
 
-  /** Ao escolher a categoria de uma linha, aplica também às linhas sem categoria com a mesma descrição. */
+  /** Ao escolher a categoria de uma linha, aplica também às linhas sem categoria com a mesma descrição
+   *  (menos nas descrições genéricas do banco, como "PIX ENVIADO", que podem ser qualquer coisa). */
+  const generica = (d: string) =>
+    /^(PIX (ENVIADO|RECEBIDO|QR CODE( DINAMICO| ESTATICO)?|TRANSF.*)|TRANSFERENCIA.*|TED.*|DOC .*|SAQUE.*|DEPOSITO.*|PAGAMENTO|PAGTO|COMPRA (CARTAO|DEBITO).*)$/
+      .test(d.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim());
+  // Pagar a fatura do cartão não é um gasto novo (as compras já entram pela fatura): desmarca sozinho
+  const ehPagamentoFatura = (cat: string) => /fatura do cart/i.test(cat);
   const escolherCategoria = (l: LinhaImport, cat: string) =>
-    setLinhas((ls) => ls.map((x) => (x.n === l.n || (!x.categoria && x.descricao === l.descricao) ? { ...x, categoria: cat } : x)));
+    setLinhas((ls) => ls.map((x) =>
+      x.n === l.n || (!generica(l.descricao) && !x.categoria && x.descricao === l.descricao)
+        ? { ...x, categoria: cat, ...(ehPagamentoFatura(cat) && !x.entrada ? { incluir: false, situacao: "ignorado" as const, motivo: "pagamento de fatura" } : {}) }
+        : x));
 
   const marcadas = linhas.filter((l) => l.incluir);
-  const totalMes = useMemo(() => marcadas.reduce((s, l) => s + l.valor, 0), [marcadas]);
+  const totalSaidas = useMemo(() => marcadas.filter((l) => !l.entrada).reduce((s, l) => s + l.valor, 0), [marcadas]);
+  const totalEntradas = useMemo(() => marcadas.filter((l) => l.entrada).reduce((s, l) => s + l.valor, 0), [marcadas]);
   const destino = previa.destino;
   const nomeDestino = destino?.tipo === "cartao"
     ? cartoes.find((c) => c.numero === destino.cartao)?.nome
@@ -54,8 +64,8 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
       <form action={analisar} className="card p-4 grid sm:grid-cols-[2fr_1.5fr_auto] gap-3 items-end">
         <div>
           <label className="rotulo">Arquivo da fatura ou extrato</label>
-          <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx" required className="campo py-1.5" />
-          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard em .xlsx e extratos em .ofx (quase todos os bancos).</p>
+          <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx,.csv,.txt" required className="campo py-1.5" />
+          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard (.xlsx), extrato do Bradesco (.csv) e extratos .ofx (quase todos os bancos).</p>
         </div>
         <div>
           <label className="rotulo">Esse arquivo é de</label>
@@ -83,7 +93,9 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
           <div className="card p-4 flex flex-wrap gap-x-6 gap-y-1 text-sm items-center">
             <span>📄 <b>{previa.arquivo}</b> → {nomeDestino}</span>
             <span>{linhas.length} linha(s) lidas</span>
-            <span className="text-green-700">{marcadas.length} para importar · {brl(totalMes)}</span>
+            <span className="text-green-700">{marcadas.length} para importar</span>
+            {totalEntradas > 0 && <span className="text-green-700">entradas {brl(totalEntradas)}</span>}
+            <span className="text-red-700">saídas {brl(totalSaidas)}</span>
             {previa.info?.mes && (
               <span>🧾 Fatura de {new Date(previa.info.mes + "T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</span>
             )}
@@ -121,7 +133,7 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
                 {linhas.map((l) => (
                   <tr key={l.n} className={l.incluir ? "" : "opacity-50"}>
                     <td className="p-2"><input type="checkbox" checked={l.incluir} onChange={(e) => alterar(l.n, "incluir", e.target.checked)} className="w-4 h-4" /></td>
-                    <td className="p-2 whitespace-nowrap">{dataBr(l.data)}</td>
+                    <td className="p-2 whitespace-nowrap">{dataBr(l.data)}{l.doc && <span className="block text-[11px] text-gray-400">doc {l.doc}</span>}</td>
                     <td className="p-2">
                       <input value={l.descricao} onChange={(e) => alterar(l.n, "descricao", e.target.value)} className="campo py-1 text-sm" title={l.original} />
                     </td>
@@ -164,7 +176,8 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
               {gravando ? "Gravando…" : `Importar ${marcadas.length} lançamento(s)`}
             </button>
             <span className="text-xs text-gray-500">
-              Compras parceladas viram uma compra parcelada completa (data original × número de parcelas); o site distribui as parcelas nos meses.
+              Compras parceladas viram uma compra parcelada completa (o site distribui as parcelas nos meses). No extrato da conta,
+              desmarque pagamentos de fatura de cartão e transferências entre suas próprias contas, para não contar duas vezes.
             </span>
           </div>
         </form>
