@@ -15,6 +15,7 @@ const MENU = [
   { href: "/", txt: "📊 Painel" },
   { href: "/lancamentos", txt: "🧾 Lançamentos" },
   { href: "/busca", txt: "🔎 Buscar" },
+  { href: "/importar", txt: "📥 Importar" },
   { href: "/fixos", txt: "🔁 Fixos" },
   { href: "/orcamento", txt: "📊 Orçamento" },
   { href: "/balanco", txt: "📅 Balanço" },

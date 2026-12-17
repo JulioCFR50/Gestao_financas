@@ -10,6 +10,8 @@ export type Lancamento = {
   id: number; data: string; descricao: string; tipo: string; valor: number;
   categoria: string; forma: string; pago: boolean; obs: string;
   meta_id?: number | null;
+  /** Mês da fatura informado pelo banco (AAAA-MM-01), quando veio de importação. */
+  fatura?: string | null;
   /** Preenchido quando a linha vem de uma Entrada Fixa (não é um lançamento gravado). */
   fixoId?: number;
 };
@@ -80,7 +82,11 @@ const numeroDoCartao = (forma: string) => (/^Cartão \d{2}$/.test(forma) ? Numbe
 export function expandirParcelas(parcs: any[], cards: Cartao[], idx: number): ParcelaMes[] {
   const fech = new Map(cards.map((c) => [c.numero, c.fechamento]));
   return parcs.flatMap((p) => {
-    const k = idx - idxFatura(p.data, fech.get(p.cartao)) + 1;
+    // se o banco informou em que fatura caiu a 1ª parcela (importação), usa isso; senão calcula pelo fechamento
+    const ini = p.inicio_fatura
+      ? Number(p.inicio_fatura.slice(0, 4)) * 12 + Number(p.inicio_fatura.slice(5, 7)) - 1
+      : idxFatura(p.data, fech.get(p.cartao));
+    const k = idx - ini + 1;
     return k >= 1 && k <= p.parcelas
       ? [{ ...p, atual: k, valor_parcela: Math.round((p.valor_total / p.parcelas) * 100) / 100 }]
       : [];
@@ -89,7 +95,8 @@ export function expandirParcelas(parcs: any[], cards: Cartao[], idx: number): Pa
 
 async function parceladosDesde(dataIni: string) {
   return q(
-    `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data, categoria
+    `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data, categoria,
+            to_char(inicio_fatura,'YYYY-MM-DD') AS inicio_fatura
        FROM parcelados WHERE data >= $1 ORDER BY data DESC, id DESC`, [dataIni]);
 }
 
@@ -104,7 +111,9 @@ export function lancamentosNaFatura(lista: Lancamento[], cards: Cartao[], idx: n
   const fech = new Map(cards.map((c) => [c.numero, c.fechamento]));
   return lista.filter((l) => {
     const n = numeroDoCartao(l.forma);
-    return n > 0 && l.tipo !== "Renda" && idxFatura(l.data, fech.get(n)) === idx;
+    if (!(n > 0) || l.tipo === "Renda") return false;
+    if (l.fatura) return Number(l.fatura.slice(0, 4)) * 12 + Number(l.fatura.slice(5, 7)) - 1 === idx;
+    return idxFatura(l.data, fech.get(n)) === idx;
   });
 }
 
@@ -168,7 +177,8 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
     const valsP = [data, descricao, numero, Math.round(total * 100) / 100, n, String(d.categoria ?? "")];
     if (editId) {
       const u = await q<{ id: number }>(
-        `UPDATE parcelados SET data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5, categoria=$6 WHERE id=$7 RETURNING id`,
+        `UPDATE parcelados SET inicio_fatura = CASE WHEN data <> $1::date OR cartao <> $3 OR parcelas <> $5 THEN NULL ELSE inicio_fatura END,
+                data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5, categoria=$6 WHERE id=$7 RETURNING id`,
         [...valsP, editId]
       );
       if (!u.length) throw new Error("Compra não encontrada");
@@ -192,7 +202,8 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
     d.pago !== false && d.pago !== "false", String(d.obs ?? "").trim()];
   if (editId) {
     const u = await q<{ id: number }>(
-      `UPDATE lancamentos SET data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9
+      `UPDATE lancamentos SET fatura = CASE WHEN data <> $1::date OR forma <> $6 THEN NULL ELSE fatura END,
+              data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9
         WHERE id=$10 RETURNING id`,
       [...vals, metaId, editId]
     );
@@ -330,7 +341,7 @@ export async function dadosDoMes(ano: number, mes: number) {
 async function lancamentosEntre(ini: string, fimExclusivo: string): Promise<Lancamento[]> {
   return (await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-            categoria, forma, pago, obs, meta_id
+            categoria, forma, pago, obs, meta_id, to_char(fatura,'YYYY-MM-DD') AS fatura
        FROM lancamentos WHERE data >= $1 AND data < $2 ORDER BY data DESC, id DESC`, [ini, fimExclusivo])) as Lancamento[];
 }
 

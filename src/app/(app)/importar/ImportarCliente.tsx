@@ -1,0 +1,174 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState, useEffect, useMemo, useState } from "react";
+import { analisarArquivo, confirmarImportacao, type EstadoImport } from "./acoes";
+import type { LinhaImport } from "@/lib/importar";
+
+type Props = {
+  cartoes: { numero: number; nome: string }[];
+  categorias: string[];
+};
+
+const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBr = (d: string) => d.split("-").reverse().join("/");
+const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança"];
+
+export default function ImportarCliente({ cartoes, categorias }: Props) {
+  const [previa, analisar, lendo] = useActionState<EstadoImport, FormData>(analisarArquivo, {});
+  const [resultado, confirmar, gravando] = useActionState<EstadoImport, FormData>(confirmarImportacao, {});
+  const [linhas, setLinhas] = useState<LinhaImport[]>([]);
+
+  useEffect(() => { setLinhas(previa.linhas ?? []); }, [previa]);
+
+  const alterar = (n: number, campo: keyof LinhaImport, valor: unknown) =>
+    setLinhas((ls) => ls.map((l) => (l.n === n ? { ...l, [campo]: valor } : l)));
+
+  /** Ao escolher a categoria de uma linha, aplica também às linhas sem categoria com a mesma descrição. */
+  const escolherCategoria = (l: LinhaImport, cat: string) =>
+    setLinhas((ls) => ls.map((x) => (x.n === l.n || (!x.categoria && x.descricao === l.descricao) ? { ...x, categoria: cat } : x)));
+
+  const marcadas = linhas.filter((l) => l.incluir);
+  const totalMes = useMemo(() => marcadas.reduce((s, l) => s + l.valor, 0), [marcadas]);
+  const destino = previa.destino;
+  const nomeDestino = destino?.tipo === "cartao"
+    ? cartoes.find((c) => c.numero === destino.cartao)?.nome
+    : destino ? `Conta (${destino.forma})` : "";
+
+  if (resultado.gravado) {
+    const { nLanc, nParc } = resultado.gravado;
+    return (
+      <div className="card p-6 space-y-3">
+        <h2 className="text-xl font-semibold text-green-700">✅ Importação concluída</h2>
+        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
+        <div className="flex gap-2">
+          <Link href="/" className="btn">Ver painel</Link>
+          <a href="/importar" className="btn-sec">Importar outro arquivo</a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <form action={analisar} className="card p-4 grid sm:grid-cols-[2fr_1.5fr_auto] gap-3 items-end">
+        <div>
+          <label className="rotulo">Arquivo da fatura ou extrato</label>
+          <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx" required className="campo py-1.5" />
+          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard em .xlsx e extratos em .ofx (quase todos os bancos).</p>
+        </div>
+        <div>
+          <label className="rotulo">Esse arquivo é de</label>
+          <select name="destino" className="campo" defaultValue="">
+            <optgroup label="Fatura de cartão">
+              {cartoes.map((c) => <option key={c.numero} value={`cartao:${c.numero}`}>{c.nome}</option>)}
+            </optgroup>
+            <optgroup label="Extrato da conta">
+              <option value="conta:Débito">Conta corrente (Débito)</option>
+              <option value="conta:Pix">Conta corrente (Pix)</option>
+            </optgroup>
+          </select>
+        </div>
+        <button className="btn" disabled={lendo}>{lendo ? "Lendo…" : "Ler arquivo"}</button>
+      </form>
+
+      {(previa.erro || resultado.erro) && <p className="card p-3 text-red-700">⚠️ {previa.erro || resultado.erro}</p>}
+
+      {linhas.length > 0 && destino && (
+        <form action={confirmar} className="space-y-3">
+          <input type="hidden" name="destino" value={JSON.stringify(destino)} />
+          <input type="hidden" name="linhas" value={JSON.stringify(linhas)} />
+          <input type="hidden" name="info" value={JSON.stringify(previa.info ?? {})} />
+
+          <div className="card p-4 flex flex-wrap gap-x-6 gap-y-1 text-sm items-center">
+            <span>📄 <b>{previa.arquivo}</b> → {nomeDestino}</span>
+            <span>{linhas.length} linha(s) lidas</span>
+            <span className="text-green-700">{marcadas.length} para importar · {brl(totalMes)}</span>
+            {previa.info?.mes && (
+              <span>🧾 Fatura de {new Date(previa.info.mes + "T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</span>
+            )}
+            {linhas.some((l) => l.situacao === "duplicado") && (
+              <span className="text-amber-700">{linhas.filter((l) => l.situacao === "duplicado").length} já existiam (desmarcadas)</span>
+            )}
+          </div>
+
+          {previa.info?.fechamento && Number(previa.info.fechamento.slice(8, 10)) !== previa.info.fechamentoCadastrado && (
+            <label className="card p-3 flex items-start gap-2 text-sm bg-amber-50 border border-amber-200">
+              <input type="checkbox" name="atualizarFechamento" defaultChecked className="w-4 h-4 mt-0.5" />
+              <span>
+                A fatura informa fechamento em <b>{dataBr(previa.info.fechamento)}</b>, mas o cartão está cadastrado com fechamento no dia{" "}
+                <b>{previa.info.fechamentoCadastrado ?? "—"}</b>. Atualizar o cadastro para o dia <b>{Number(previa.info.fechamento.slice(8, 10))}</b>?
+              </span>
+            </label>
+          )}
+          {previa.info?.mes && (
+            <p className="text-xs text-gray-600 px-1">
+              As parcelas serão colocadas exatamente nas faturas que o banco informou (ex.: "Parcela 5 de 5" desta fatura = última parcela neste mês),
+              então os totais do site batem com os do banco.
+            </p>
+          )}
+
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-gray-500 border-b">
+                <tr>
+                  <th className="p-2 w-8"></th><th className="p-2">Data</th><th className="p-2 min-w-48">Descrição</th>
+                  <th className="p-2">Parcela</th><th className="p-2 text-right">Valor</th>
+                  <th className="p-2">Tipo</th><th className="p-2 min-w-44">Categoria</th><th className="p-2">Situação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {linhas.map((l) => (
+                  <tr key={l.n} className={l.incluir ? "" : "opacity-50"}>
+                    <td className="p-2"><input type="checkbox" checked={l.incluir} onChange={(e) => alterar(l.n, "incluir", e.target.checked)} className="w-4 h-4" /></td>
+                    <td className="p-2 whitespace-nowrap">{dataBr(l.data)}</td>
+                    <td className="p-2">
+                      <input value={l.descricao} onChange={(e) => alterar(l.n, "descricao", e.target.value)} className="campo py-1 text-sm" title={l.original} />
+                    </td>
+                    <td className="p-2 whitespace-nowrap">
+                      {l.parcelas > 1 ? (
+                        <span title={`Será criada uma compra parcelada de ${l.parcelas}x (total ${brl(l.valor * l.parcelas)})`}>
+                          {l.parcelaAtual}/{l.parcelas}
+                          <span className="block text-[11px] text-gray-500">total {brl(l.valor * l.parcelas)}</span>
+                        </span>
+                      ) : "à vista"}
+                    </td>
+                    <td className={`p-2 text-right whitespace-nowrap ${l.entrada ? "text-green-700" : ""}`}>{l.entrada ? "+" : ""}{brl(l.valor)}</td>
+                    <td className="p-2">
+                      {l.parcelas > 1 ? <span className="text-xs text-gray-500">cartão</span> : (
+                        <select value={l.tipo} onChange={(e) => alterar(l.n, "tipo", e.target.value)} className="campo py-1 text-sm">
+                          {TIPOS.map((t) => <option key={t}>{t}</option>)}
+                        </select>
+                      )}
+                    </td>
+                    <td className="p-2">
+                      <select value={l.categoria} onChange={(e) => escolherCategoria(l, e.target.value)}
+                        className={`campo py-1 text-sm ${l.categoria ? "" : "border-amber-400"}`}>
+                        <option value="">— escolher —</option>
+                        {categorias.map((c) => <option key={c}>{c}</option>)}
+                      </select>
+                    </td>
+                    <td className="p-2 text-xs whitespace-nowrap">
+                      {l.situacao === "novo" && <span className="text-green-700">novo</span>}
+                      {l.situacao === "duplicado" && <span className="text-amber-700" title={l.motivo}>já existe</span>}
+                      {l.situacao === "ignorado" && <span className="text-gray-500" title={l.motivo}>{l.motivo}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn" disabled={gravando || marcadas.length === 0}>
+              {gravando ? "Gravando…" : `Importar ${marcadas.length} lançamento(s)`}
+            </button>
+            <span className="text-xs text-gray-500">
+              Compras parceladas viram uma compra parcelada completa (data original × número de parcelas); o site distribui as parcelas nos meses.
+            </span>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

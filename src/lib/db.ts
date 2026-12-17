@@ -171,6 +171,16 @@ async function criar() {
     categoria TEXT PRIMARY KEY,
     limite NUMERIC(12,2) NOT NULL CHECK (limite > 0)
   )`);
+  // ---- Importação de extratos ----
+  // Fatura exata informada pelo banco (quando importado): manda mais que o cálculo pelo dia de fechamento
+  await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS inicio_fatura DATE`);
+  await s.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS fatura DATE`);
+  // Lembra a categoria/tipo escolhidos para cada descrição, para sugerir nas próximas importações
+  await s.query(`CREATE TABLE IF NOT EXISTS regras_categoria (
+    chave TEXT PRIMARY KEY,
+    categoria TEXT NOT NULL,
+    tipo TEXT NOT NULL
+  )`);
   // Patrimônio: grupos iguais aos da planilha; campos específicos ficam em "dados"
   await s.query(`CREATE TABLE IF NOT EXISTS patrimonio (
     id SERIAL PRIMARY KEY,

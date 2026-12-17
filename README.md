@@ -49,6 +49,8 @@ As tabelas são criadas automaticamente na primeira vez que o site abre, já com
 - **Painel** — Entradas, Saídas, Investido, Saldo, termômetro, gastos diários, faturas dos 6 cartões, gastos por categoria.
 - **Lançamentos** — lançar (comum ou parcelado), lista do mês, fixos do mês (com "pago" mês a mês), marcar pago, ✏️ editar, excluir.
 - **Buscar** — procura por texto, tipo, categoria, forma/cartão e período, com totais; editar e excluir direto dos resultados.
+- **Importar** — envia a fatura do Itaú/Credicard (.xlsx) ou um extrato .ofx; prévia editável com categoria sugerida,
+  detecção de duplicados e parcelas colocadas exatamente nas faturas que o banco informou. O site lembra as categorias escolhidas.
 - **Fixos** — receitas e despesas que se repetem todo mês (salário, aluguel, internet...), com mês de início e fim.
 - **Orçamento** — limite mensal por categoria, barra de uso, comparação com o mês anterior; alerta no painel em 90% e 100%.
 - **Balanço** — os 12 meses do ano lado a lado, gráfico Entradas × Saídas e total gasto por cartão.

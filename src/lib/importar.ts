@@ -1,0 +1,317 @@
+// Leitura de extratos/faturas e preparação da prévia de importação.
+import ExcelJS from "exceljs";
+import { q } from "./db";
+import { categorias } from "./financas";
+
+export type LinhaImport = {
+  /** Identificador da linha na prévia */
+  n: number;
+  incluir: boolean;
+  data: string;            // AAAA-MM-DD (data da compra)
+  descricao: string;
+  original: string;        // texto como veio do banco
+  valor: number;           // valor da parcela (ou da compra à vista); sempre positivo
+  parcelaAtual: number;    // 1 quando à vista
+  parcelas: number;        // 1 quando à vista
+  entrada: boolean;        // dinheiro entrando (crédito/estorno/salário)
+  tipo: string;
+  categoria: string;
+  situacao: "novo" | "duplicado" | "ignorado";
+  motivo?: string;
+};
+
+export type Destino = { tipo: "cartao"; cartao: number } | { tipo: "conta"; forma: string };
+
+/** Informações da fatura lidas do próprio arquivo (quando o banco informa). */
+export type InfoFatura = {
+  /** Mês da fatura, AAAA-MM-01 (ex.: "Fatura - Janeiro/2027") */
+  mes?: string;
+  /** Data de fechamento informada no arquivo, AAAA-MM-DD */
+  fechamento?: string;
+  /** Dia de fechamento atualmente cadastrado no cartão */
+  fechamentoCadastrado?: number | null;
+};
+
+const MESES_NOME = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+// ---------------------------------------------------------------- utilidades
+
+const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/** Chave usada para lembrar categorias: maiúsculas, sem acento, sem números e sem espaços extras. */
+export function chaveDescricao(s: string) {
+  return semAcento(s).toUpperCase().replace(/[0-9*#@.\-_/]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+/** Tira o "BR" que o banco cola no fim e espaços repetidos. */
+export function limparDescricao(s: string) {
+  let t = String(s ?? "").replace(/\s+/g, " ").trim();
+  if (/BR$/.test(t) && t.length > 4) t = t.slice(0, -2).trim();
+  return t;
+}
+
+const dataIso = (d: Date) => {
+  // datas do Excel chegam em UTC à meia-noite: usar os campos UTC evita voltar um dia
+  const y = d.getUTCFullYear(), m = d.getUTCMonth() + 1, dia = d.getUTCDate();
+  return `${y}-${String(m).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+};
+
+function lerDataTexto(v: unknown): string | null {
+  if (v instanceof Date && !isNaN(v.getTime())) return dataIso(v);
+  const s = String(v ?? "").trim();
+  let m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  return null;
+}
+
+function lerNumero(v: unknown): number | null {
+  if (typeof v === "number") return v;
+  let s = String(v ?? "").replace(/R\$|\s/g, "");
+  if (!s) return null;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  const n = Number(s);
+  return isFinite(n) ? n : null;
+}
+
+const valorCelula = (c: ExcelJS.CellValue): unknown => {
+  if (c && typeof c === "object" && !(c instanceof Date)) {
+    const o = c as any;
+    if ("result" in o) return o.result;
+    if ("text" in o) return o.text;
+    if ("richText" in o) return o.richText.map((r: any) => r.text).join("");
+  }
+  return c;
+};
+
+// ---------------------------------------------------------------- leitores
+
+type Bruta = { data: string; texto: string; valor: number; parcelaAtual: number; parcelas: number };
+
+/** Planilha de fatura do Itaú/Credicard (colunas Data, Lançamento, Parcelamento, Valor). */
+async function lerXlsxItau(buf: ArrayBuffer): Promise<{ brutas: Bruta[]; info: InfoFatura }> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const out: Bruta[] = [];
+  const info: InfoFatura = {};
+  let proximaEhVencimento = -1;
+  for (const ws of wb.worksheets) {
+    let cols: Record<string, number> | null = null;
+    ws.eachRow((row) => {
+      // Array.from preenche as colunas vazias (o ExcelJS devolve um array com "buracos")
+      const vals = Array.from(row.values as ExcelJS.CellValue[], (c) => valorCelula(c ?? null));
+      const textos = vals.map((v) => semAcento(String(v ?? "")).trim().toLowerCase());
+      // mês da fatura ("Fatura Aberta - Janeiro/2027") e data de fechamento ("fechamento, em 08/01/2027")
+      for (const t of textos) {
+        if (!info.mes && t.includes("fatura")) {
+          const m = new RegExp(`(${MESES_NOME.join("|")})\\s*(?:/|de)?\\s*(\\d{4})`).exec(t);
+          if (m) info.mes = `${m[2]}-${String(MESES_NOME.indexOf(m[1]) + 1).padStart(2, "0")}-01`;
+        }
+        if (!info.fechamento) {
+          const f = /fechamento[^0-9]{0,20}(\d{2})\/(\d{2})\/(\d{4})/.exec(t);
+          if (f) info.fechamento = `${f[3]}-${f[2]}-${f[1]}`;
+        }
+      }
+      // vencimento: o valor fica na linha de baixo, na mesma coluna do rótulo
+      if (proximaEhVencimento > 0 && !info.mes) {
+        const d = lerDataTexto(vals[proximaEhVencimento]);
+        if (d) info.mes = `${d.slice(0, 7)}-01`;
+      }
+      proximaEhVencimento = textos.indexOf("vencimento");
+      if (!cols) {
+        const iData = textos.indexOf("data");
+        const iLanc = textos.findIndex((t) => t === "lancamento" || t === "descricao" || t === "estabelecimento");
+        const iValor = textos.findIndex((t) => t === "valor" || t.startsWith("valor (r$)") || t === "valor em r$");
+        if (iData > 0 && iLanc > 0 && iValor > 0) {
+          cols = { data: iData, texto: iLanc, valor: iValor, parc: textos.findIndex((t) => t.startsWith("parcel")) };
+        }
+        return;
+      }
+      if (textos.some((t) => t.startsWith("subtotal") || t.startsWith("total"))) { cols = null; return; }
+      const data = lerDataTexto(vals[cols.data]);
+      const valor = lerNumero(vals[cols.valor]);
+      const texto = String(vals[cols.texto] ?? "").trim();
+      if (!data || valor === null || !texto) return;
+      let parcelaAtual = 1, parcelas = 1;
+      const pt = cols.parc > 0 ? String(vals[cols.parc] ?? "") : texto;
+      const m = /(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})/i.exec(pt);
+      if (m && Number(m[2]) > 1) { parcelaAtual = Number(m[1]); parcelas = Number(m[2]); }
+      out.push({ data, texto, valor, parcelaAtual, parcelas });
+    });
+  }
+  return { brutas: out, info };
+}
+
+/** OFX (padrão dos bancos). Valores negativos = saída. */
+function lerOfx(txt: string): Bruta[] {
+  const out: Bruta[] = [];
+  const blocos = txt.split(/<STMTTRN>/i).slice(1);
+  for (const b of blocos) {
+    const tag = (t: string) => new RegExp(`<${t}>([^<\\r\\n]*)`, "i").exec(b)?.[1]?.trim() ?? "";
+    const dt = tag("DTPOSTED");
+    const valor = lerNumero(tag("TRNAMT"));
+    const texto = tag("MEMO") || tag("NAME");
+    if (!/^\d{8}/.test(dt) || valor === null || !texto) continue;
+    const data = `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}`;
+    let parcelaAtual = 1, parcelas = 1;
+    const m = /(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(texto) ?? /parc(?:ela)?\s*(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})/i.exec(texto);
+    if (m && Number(m[2]) > 1 && Number(m[1]) <= Number(m[2])) { parcelaAtual = Number(m[1]); parcelas = Number(m[2]); }
+    // no OFX de cartão a compra costuma vir negativa; guardamos o sinal invertido (positivo = saída)
+    out.push({ data, texto, valor: -valor, parcelaAtual, parcelas });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- categorias
+
+const REGRAS: [RegExp, string][] = [
+  [/\bUBER\b|\b99 ?(APP|POP|TAXI)\b|CABIFY/, "Uber/99"],
+  [/IFOOD|IFD\*/, "iFood"],
+  [/NETFLIX|SPOTIFY|PRIME ?VIDEO|AMAZON ?PRIME|DISNEY|HBO|\bMAX\b|GLOBOPLAY|YOUTUBE|DEEZER|APPLE\.COM|ICLOUD|GOOGLE ?(ONE|STORAGE|PLAY)|PLAYSTATION|XBOX|PARAMOUNT|CRUNCHYROLL/, "Assinaturas"],
+  [/DROGASIL|RAIA|PAGUE ?MENOS|DROGARIA|FARMACIA|FARMA|PANVEL|PACHECO|EXTRAFARMA|ULTRAFARMA/, "Saúde"],
+  [/PET|VETERIN|COBASI|PETZ/, "Pet"],
+  [/CALCADO|TERNO|RENNER|RIACHUELO|\bC ?& ?A\b|\bCEA\b|SHEIN|ZARA|HERING|MARISA|CENTAURO|NETSHOES|DAFITI|CAMISA|MODA|ROUPA/, "Roupas"],
+  [/POSTO|SHELL|IPIRANGA|PETROBRAS|\bBR MANIA|COMBUST|AUTO ?POSTO/, "Transporte"],
+  [/MOTOS|AUTO ?PECAS|AUTOPECAS|MECANIC|OFICINA|PNEU|LAVA ?JATO|ESTACIONAMENTO|SEM ?PARAR|CONECTCAR|VELOE/, "Veiculo"],
+  [/SUPERMERC|ATACAD|ASSAI|CARREFOUR|\bEXTRA\b|PAO DE ACUCAR|MERCADO(?! ?(LIVRE|PAGO))|HORTIFRUTI|SACOLAO|MATEUS|BOMPRECO|ATAKAREJO|NORDESTAO/, "Mercado"],
+  [/RESTAURANTE|LANCHONETE|PIZZA|BURGER|MC ?DONALD|\bBK\b|OUTBACK|SUBWAY|PADARIA|CAFE|BAR |CHURRASC|SORVET|ACAI|DELIVERY/, "Comida fora"],
+  [/MADEIRA|LEROY|TELHA ?NORTE|C ?& ?C\b|TOK ?& ?STOK|MOVEIS|ELETRO|CASAS BAHIA|MAGAZINE|MAGALU/, "Casa/Mobília"],
+  [/SYMPLA|INGRESSO|CINEMA|CINEMARK|TEATRO|SHOW|EVENTIM|HOTEL|AIRBNB|BOOKING|LATAM|GOL |AZUL /, "Lazer"],
+  [/ESCOLA|FACULDADE|UNIVERSIDADE|CURSO|UDEMY|ALURA|LIVRARIA|AMAZON ?KINDLE/, "Educação"],
+  [/ACADEMIA|SMART ?FIT|BLUEFIT|CLINICA|LABORAT|HOSPITAL|MEDIC|ODONTO|DENTIST|UNIMED|HAPVIDA|AMIL/, "Saúde"],
+  [/SALAO|BARBEAR|BELEZA|COSMETIC|BOTICARIO|NATURA|SEPHORA|MANICURE/, "Beleza"],
+  [/ENERGIA|NEOENERGIA|CELPE|ENEL|LIGHT|SABESP|COMPESA|AGUA|ALUGUEL|CONDOMINIO|INTERNET|CLARO|VIVO|\bTIM\b|\bOI\b/, "Moradia"],
+  [/IPVA|IPTU|DARF|DETRAN|RECEITA FEDERAL/, "Contas"],
+  [/IGREJA|DIZIMO|DOACAO|OFERTA/, "Dízimo/Doações"],
+  [/SALARIO|PROVENTO|PAGTO SAL|FOLHA/, "Receita"],
+];
+
+const ESSENCIAIS = new Set(["Mercado", "Saúde", "Moradia", "Contas", "Transporte", "Veiculo", "Educação", "Necessidades", "Pet"]);
+
+/** Acha a categoria cadastrada que corresponde a um nome "limpo" (sem emoji). */
+function casarCategoria(nomeLimpo: string, cadastradas: string[]) {
+  const alvo = semAcento(nomeLimpo).toLowerCase();
+  return cadastradas.find((c) => semAcento(c).toLowerCase().replace(/[^a-z0-9/ ]/g, "").trim() === alvo) ?? "";
+}
+
+// ---------------------------------------------------------------- prévia
+
+export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, destino: Destino):
+  Promise<{ linhas: LinhaImport[]; info: InfoFatura }> {
+  const nome = nomeArquivo.toLowerCase();
+  let brutas: Bruta[];
+  let info: InfoFatura = {};
+  if (nome.endsWith(".xlsx")) ({ brutas, info } = await lerXlsxItau(buf));
+  else if (nome.endsWith(".ofx") || nome.endsWith(".qfx")) brutas = lerOfx(new TextDecoder("latin1").decode(buf));
+  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú/Credicard) ou o extrato em .ofx.");
+  if (!brutas.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é a fatura/extrato exportado pelo banco.");
+
+  if (destino.tipo === "cartao") {
+    const r = await q<{ fechamento: number | null }>(`SELECT fechamento FROM cartoes WHERE numero=$1`, [destino.cartao]);
+    info.fechamentoCadastrado = r[0]?.fechamento ?? null;
+  } else info = {};
+  const cats = (await categorias()).map((c) => c.nome);
+  const aprendidas = new Map(
+    (await q<{ chave: string; categoria: string; tipo: string }>(`SELECT chave, categoria, tipo FROM regras_categoria`))
+      .map((r) => [r.chave, r])
+  );
+
+  // o que já existe, para marcar duplicados
+  const datas = brutas.map((b) => b.data).sort();
+  const ini = datas[0], fim = datas[datas.length - 1];
+  const existentesParc = destino.tipo === "cartao"
+    ? await q<{ data: string; parcelas: number; valor_total: number }>(
+        `SELECT to_char(data,'YYYY-MM-DD') AS data, parcelas, valor_total::float AS valor_total FROM parcelados WHERE cartao=$1`,
+        [destino.cartao])
+    : [];
+  const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
+  const existentesLanc = await q<{ data: string; valor: number; usado?: boolean }>(
+    `SELECT to_char(data,'YYYY-MM-DD') AS data, valor::float AS valor FROM lancamentos WHERE forma=$1 AND data BETWEEN $2 AND $3`,
+    [forma, ini, fim]);
+
+  const linhas = brutas.map((b, i) => {
+    const descricao = limparDescricao(b.texto);
+    const textoUp = semAcento(b.texto).toUpperCase();
+    const entrada = b.valor < 0;
+    const valor = Math.round(Math.abs(b.valor) * 100) / 100;
+    const linha: LinhaImport = {
+      n: i, incluir: true, data: b.data, descricao, original: b.texto, valor,
+      parcelaAtual: b.parcelaAtual, parcelas: b.parcelas, entrada,
+      tipo: entrada ? "Renda" : "Desejos", categoria: "", situacao: "novo",
+    };
+
+    // categoria: primeiro o que você já escolheu antes, depois as palavras-chave
+    const lembrada = aprendidas.get(chaveDescricao(descricao));
+    if (lembrada) { linha.categoria = lembrada.categoria; linha.tipo = entrada ? "Renda" : lembrada.tipo; }
+    else {
+      const regra = REGRAS.find(([re]) => re.test(textoUp));
+      if (regra) linha.categoria = casarCategoria(regra[1], cats);
+      if (entrada) linha.categoria = linha.categoria || casarCategoria("Receita", cats);
+      else if (regra && ESSENCIAIS.has(regra[1])) linha.tipo = "Necessidades";
+    }
+
+    // pagamentos da fatura e estornos não entram por padrão
+    if (destino.tipo === "cartao" && entrada) {
+      linha.incluir = false; linha.situacao = "ignorado";
+      linha.motivo = /PAGAMENTO|PAGTO/.test(textoUp) ? "pagamento da fatura" : "crédito/estorno";
+      return linha;
+    }
+
+    // duplicados
+    if (b.parcelas > 1 && destino.tipo === "cartao") {
+      const dup = existentesParc.find((e) => e.data === b.data && e.parcelas === b.parcelas
+        && Math.abs(e.valor_total / e.parcelas - valor) <= 0.05);
+      if (dup) { linha.incluir = false; linha.situacao = "duplicado"; linha.motivo = "compra parcelada já cadastrada"; }
+    } else {
+      const k = existentesLanc.findIndex((e) => !e.usado && e.data === b.data && Math.abs(e.valor - valor) <= 0.01);
+      if (k >= 0) {
+        existentesLanc[k].usado = true;
+        linha.incluir = false; linha.situacao = "duplicado"; linha.motivo = "já lançado (mesma data e valor)";
+      }
+    }
+    return linha;
+  });
+  return { linhas, info };
+}
+
+/** Mês (AAAA-MM-01) que fica `atras` meses antes de `mes`. */
+function mesAntes(mes: string, atras: number) {
+  const d = new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1 - atras, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
+}
+
+/** Grava as linhas escolhidas e lembra as categorias para as próximas importações. */
+export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, info: InfoFatura = {}, atualizarFechamento = false) {
+  const mesFatura = destino.tipo === "cartao" && info.mes ? info.mes : null;
+  if (destino.tipo === "cartao" && atualizarFechamento && info.fechamento) {
+    await q(`UPDATE cartoes SET fechamento=$1 WHERE numero=$2`, [Number(info.fechamento.slice(8, 10)), destino.cartao]);
+  }
+  const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
+  let nLanc = 0, nParc = 0;
+  for (const l of linhas) {
+    if (!l.incluir) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.data) || !(l.valor > 0)) continue;
+    const desc = String(l.descricao || l.original).trim().slice(0, 200);
+    const tipo = ["Renda", "Necessidades", "Desejos", "Poupança"].includes(l.tipo) ? l.tipo : "Desejos";
+    if (destino.tipo === "cartao" && l.parcelas > 1) {
+      // a parcela k está nesta fatura, então a 1ª caiu k-1 meses antes
+      await q(`INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem, inicio_fatura)
+               VALUES ($1,$2,$3,$4,$5,$6,'importacao',$7)`,
+        [l.data, desc, destino.cartao, Math.round(l.valor * l.parcelas * 100) / 100, l.parcelas, l.categoria,
+         mesFatura ? mesAntes(mesFatura, l.parcelaAtual - 1) : null]);
+      nParc++;
+    } else {
+      await q(`INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, fatura)
+               VALUES ($1,$2,$3,$4,$5,$6,true,$7,'importacao',$8)`,
+        [l.data, desc, tipo, l.valor, l.categoria, forma, desc !== l.original ? l.original.slice(0, 200) : "", mesFatura]);
+      nLanc++;
+    }
+    if (l.categoria) {
+      await q(`INSERT INTO regras_categoria (chave, categoria, tipo) VALUES ($1,$2,$3)
+               ON CONFLICT (chave) DO UPDATE SET categoria=EXCLUDED.categoria, tipo=EXCLUDED.tipo`,
+        [chaveDescricao(desc), l.categoria, tipo]);
+    }
+  }
+  return { nLanc, nParc };
+}
