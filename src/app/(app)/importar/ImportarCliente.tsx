@@ -65,7 +65,7 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
         <div>
           <label className="rotulo">Arquivo da fatura ou extrato</label>
           <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx,.csv,.txt" required className="campo py-1.5" />
-          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard (.xlsx), extrato do Bradesco (.csv) e extratos .ofx (quase todos os bancos).</p>
+          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard (.xlsx), extratos do Bradesco e do Flash (.csv) e extratos .ofx (quase todos os bancos).</p>
         </div>
         <div>
           <label className="rotulo">Esse arquivo é de</label>
@@ -76,6 +76,9 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
             <optgroup label="Extrato da conta">
               <option value="conta:Débito">Conta corrente (Débito)</option>
               <option value="conta:Pix">Conta corrente (Pix)</option>
+            </optgroup>
+            <optgroup label="Benefício">
+              <option value="conta:Vale-alimentação">Flash / Vale-alimentação</option>
             </optgroup>
           </select>
         </div>
