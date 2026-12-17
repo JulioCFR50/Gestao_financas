@@ -1,5 +1,5 @@
 import { excluirFixo, salvarFixo } from "../acoes";
-import { brl, cartoes, categorias, codigoCartao, FORMAS_FIXAS, fixos, nomeCartao, TIPOS } from "@/lib/financas";
+import { brl, cartoes, categorias, codigoCartao, FORMAS_FIXAS, fixos, nomeCartao, textoDiaFixo, TIPOS } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
 
@@ -28,11 +28,17 @@ export default async function Fixos({ searchParams }: { searchParams: Promise<{ 
         <div className="grid sm:grid-cols-4 gap-3">
           <div className="sm:col-span-2">
             <label className="rotulo">Descrição</label>
-            <input name="descricao" defaultValue={ed?.descricao} className="campo" required placeholder="Ex.: Salário, Aluguel, Internet" />
+            <input name="descricao" defaultValue={ed?.descricao} className="campo" required placeholder="Ex.: Salário, Adiantamento, Aluguel" />
           </div>
           <div>
-            <label className="rotulo">Dia do mês</label>
-            <input name="dia" type="number" min={1} max={31} defaultValue={ed?.dia ?? 5} className="campo" required />
+            <label className="rotulo">Quando cai</label>
+            <div className="flex gap-2">
+              <input name="dia" type="number" min={1} max={31} defaultValue={ed?.dia_util ?? ed?.dia ?? 5} className="campo w-20" required />
+              <select name="modo" defaultValue={ed?.dia_util ? "util" : "dia"} className="campo">
+                <option value="dia">º dia do mês</option>
+                <option value="util">º dia útil</option>
+              </select>
+            </div>
           </div>
           <div>
             <label className="rotulo">Valor (R$)</label>
@@ -85,7 +91,7 @@ export default async function Fixos({ searchParams }: { searchParams: Promise<{ 
           <tbody className="divide-y">
             {lista.map((f) => (
               <tr key={f.id} className={f.fim ? "text-gray-400" : ""}>
-                <td className="p-3">{f.dia}</td>
+                <td className="p-3 whitespace-nowrap">{textoDiaFixo(f)}</td>
                 <td className="p-3">{f.descricao}{f.obs && <div className="text-xs text-gray-400">{f.obs}</div>}</td>
                 <td className="p-3">{f.tipo}</td>
                 <td className="p-3">{f.categoria}</td>
@@ -103,6 +109,7 @@ export default async function Fixos({ searchParams }: { searchParams: Promise<{ 
           </tbody>
         </table>
       </div>
+      <p className="text-xs text-gray-500">Salário que muda todo mês: cadastre com o valor de costume. Ao importar o extrato do banco, o valor que realmente caiu confirma o fixo daquele mês (sem lançar em dobro).</p>
       <p className="text-xs text-gray-500">Dica: para parar um fixo sem apagar o histórico, preencha "Termina em". Excluir remove de todos os meses.</p>
     </div>
   );

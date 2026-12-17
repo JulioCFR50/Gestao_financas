@@ -281,13 +281,54 @@ export async function buscar(f: Filtros, limite = 500) {
 export type Fixo = {
   id: number; descricao: string; dia: number; tipo: string; valor: number;
   categoria: string; forma: string; obs: string; inicio: string; fim: string | null;
+  /** Quando preenchido, o fixo cai no N-ésimo dia útil do mês (e "dia" é ignorado) */
+  dia_util: number | null;
 };
+
+/** fixo_id|AAAA-MM → valor confirmado naquele mês (null = marcado como pago, sem valor) */
+export type PagosFixos = Map<string, number | null>;
+
+/** Páscoa (algoritmo de Meeus) — para achar a Sexta-feira Santa. */
+function pascoa(ano: number) {
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(ano, mes - 1, dia));
+}
+
+/** Feriados nacionais (MM-DD) do ano. */
+function feriados(ano: number) {
+  const fixos = ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"];
+  const sexta = new Date(pascoa(ano).getTime() - 2 * 86400000);
+  return new Set([...fixos, `${String(sexta.getUTCMonth() + 1).padStart(2, "0")}-${String(sexta.getUTCDate()).padStart(2, "0")}`]);
+}
+
+/** Dia do mês do N-ésimo dia útil (seg a sex, sem feriados nacionais). */
+export function diaUtil(ano: number, mes: number, n: number) {
+  const fer = feriados(ano);
+  const ultimo = new Date(ano, mes, 0).getDate();
+  let conta = 0;
+  for (let d = 1; d <= ultimo; d++) {
+    const sem = new Date(Date.UTC(ano, mes - 1, d)).getUTCDay();
+    if (sem === 0 || sem === 6 || fer.has(`${String(mes).padStart(2, "0")}-${String(d).padStart(2, "0")}`)) continue;
+    if (++conta === n) return d;
+  }
+  return ultimo;
+}
+
+/** Dia em que o fixo cai naquele mês. */
+export function diaDoFixo(f: Pick<Fixo, "dia" | "dia_util">, ano: number, mes: number) {
+  return f.dia_util ? diaUtil(ano, mes, f.dia_util) : Math.min(f.dia, new Date(ano, mes, 0).getDate());
+}
+
+export const textoDiaFixo = (f: Pick<Fixo, "dia" | "dia_util">) => (f.dia_util ? `${f.dia_util}º dia útil` : `dia ${f.dia}`);
 
 const ultimoDia = (ano: number, mes: number) => new Date(ano, mes, 0).getDate();
 
 export async function fixos(): Promise<Fixo[]> {
   return (await q(
-    `SELECT id, descricao, dia, tipo, valor::float AS valor, categoria, forma, obs,
+    `SELECT id, descricao, dia, dia_util, tipo, valor::float AS valor, categoria, forma, obs,
             to_char(inicio,'YYYY-MM-DD') AS inicio, to_char(fim,'YYYY-MM-DD') AS fim
        FROM fixos ORDER BY dia, id`
   )) as Fixo[];
@@ -301,20 +342,25 @@ function fixoValeNoMes(f: Fixo, ano: number, mes: number) {
 }
 
 /** Transforma os fixos do mês em linhas de lançamento (com o "pago" daquele mês). */
-export function fixosComoLancamentos(lista: Fixo[], pagos: Set<string>, ano: number, mes: number): Lancamento[] {
+export function fixosComoLancamentos(lista: Fixo[], pagos: PagosFixos, ano: number, mes: number): Lancamento[] {
   const chave = chaveMes(ano, mes);
-  return lista.filter((f) => fixoValeNoMes(f, ano, mes)).map((f) => ({
-    id: -f.id, fixoId: f.id,
-    data: `${chave}-${String(Math.min(f.dia, ultimoDia(ano, mes))).padStart(2, "0")}`,
-    descricao: f.descricao, tipo: f.tipo, valor: f.valor, categoria: f.categoria,
-    forma: f.forma, obs: f.obs, pago: pagos.has(`${f.id}|${chave}`), meta_id: null,
-  }));
+  return lista.filter((f) => fixoValeNoMes(f, ano, mes)).map((f) => {
+    const real = pagos.get(`${f.id}|${chave}`);
+    return {
+      id: -f.id, fixoId: f.id,
+      data: `${chave}-${String(diaDoFixo(f, ano, mes)).padStart(2, "0")}`,
+      descricao: f.descricao, tipo: f.tipo, valor: real ?? f.valor, categoria: f.categoria,
+      forma: f.forma, obs: real != null && Math.abs(real - f.valor) > 0.009 ? [f.obs, `previsto ${brl(f.valor)}`].filter(Boolean).join(" · ") : f.obs,
+      pago: pagos.has(`${f.id}|${chave}`), meta_id: null,
+    };
+  });
 }
 
-async function pagosDosFixos(meses: string[]): Promise<Set<string>> {
-  if (!meses.length) return new Set();
-  const r = await q<{ fixo_id: number; mes: string }>(`SELECT fixo_id, mes FROM fixos_pagos WHERE mes = ANY($1)`, [meses]);
-  return new Set(r.map((x) => `${x.fixo_id}|${x.mes}`));
+export async function pagosDosFixos(meses: string[]): Promise<PagosFixos> {
+  if (!meses.length) return new Map();
+  const r = await q<{ fixo_id: number; mes: string; valor: number | null }>(
+    `SELECT fixo_id, mes, valor::float AS valor FROM fixos_pagos WHERE mes = ANY($1)`, [meses]);
+  return new Map(r.map((x) => [`${x.fixo_id}|${x.mes}`, x.valor]));
 }
 
 /** Tudo o que o painel e a tela de lançamentos precisam de um mês. */
@@ -334,7 +380,7 @@ export async function dadosDoMes(ano: number, mes: number) {
   const parc = expandirParcelas(parcs as any[], cards, idx);
   // fatura do mês = compras deste mês até o fechamento + compras do mês anterior depois do fechamento
   const naFatura = lancamentosNaFatura(
-    [...lancDoisMeses, ...fixosMes, ...fixosComoLancamentos(fx, new Set(), ant.ano, ant.mes)], cards, idx);
+    [...lancDoisMeses, ...fixosMes, ...fixosComoLancamentos(fx, new Map(), ant.ano, ant.mes)], cards, idx);
   return { cards, lanc, parc, fixosMes, todos: [...fixosMes, ...lanc], naFatura };
 }
 
@@ -360,7 +406,7 @@ export async function balancoDoAno(ano: number) {
     const fixosMes = fixosComoLancamentos(fx, pagos, ano, mes);
     const lanc = [...fixosMes, ...lancs.filter((l) => l.data.startsWith(chaveMes(ano, mes)))];
     const naFatura = lancamentosNaFatura(
-      [...lanc, ...fixosComoLancamentos(fx, new Set(), ant.ano, ant.mes),
+      [...lanc, ...fixosComoLancamentos(fx, new Map(), ant.ano, ant.mes),
        ...lancs.filter((l) => l.data.startsWith(chaveMes(ant.ano, ant.mes)))], cards, idx);
     return { mes, ...resumo(lanc, expandirParcelas(parcs as any[], cards, idx), cards, naFatura) };
   });

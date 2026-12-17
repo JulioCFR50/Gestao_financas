@@ -10,7 +10,7 @@ export type EstadoImport = {
   destino?: Destino;
   linhas?: LinhaImport[];
   info?: InfoFatura;
-  gravado?: { nLanc: number; nParc: number };
+  gravado?: { nLanc: number; nParc: number; nFixos?: number };
 };
 
 function lerDestino(v: string): Destino {
@@ -22,9 +22,11 @@ function lerDestino(v: string): Destino {
 export async function analisarArquivo(_: EstadoImport, form: FormData): Promise<EstadoImport> {
   await exigirLogin();
   const arq = form.get("arquivo");
-  if (!(arq instanceof File) || arq.size === 0) return { erro: "Escolha o arquivo da fatura ou do extrato." };
+  if (!(arq instanceof File) || arq.size === 0) return { erro: "Escolha o arquivo da fatura, do extrato ou do contracheque." };
   if (arq.size > 5 * 1024 * 1024) return { erro: "Arquivo grande demais (máximo 5 MB)." };
-  const destino = lerDestino(String(form.get("destino") ?? ""));
+  // contracheque (PDF): o salário sempre entra na conta
+  const destino: Destino = arq.name.toLowerCase().endsWith(".pdf")
+    ? { tipo: "conta", forma: "Débito" } : lerDestino(String(form.get("destino") ?? ""));
   try {
     const { linhas, info } = await prepararPrevia(arq.name, await arq.arrayBuffer(), destino);
     return { arquivo: arq.name, destino, linhas, info };

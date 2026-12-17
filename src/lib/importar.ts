@@ -1,7 +1,7 @@
 // Leitura de extratos/faturas e preparação da prévia de importação.
 import ExcelJS from "exceljs";
 import { q } from "./db";
-import { categorias } from "./financas";
+import { categorias, diaDoFixo, fixos, pagosDosFixos, type Fixo } from "./financas";
 
 export type LinhaImport = {
   /** Identificador da linha na prévia */
@@ -20,6 +20,12 @@ export type LinhaImport = {
   motivo?: string;
   /** Nº do documento no extrato (quando o banco informa) */
   doc?: string;
+  /** Quando a linha é o valor real de um fixo (ex.: salário): confirma o fixo em vez de criar lançamento */
+  fixoId?: number;
+  fixoMes?: string;        // AAAA-MM
+  fixoNome?: string;
+  /** Fixo a criar na gravação (quando ainda não existe um fixo de salário/adiantamento) */
+  fixoNovo?: { descricao: string; dia: number; dia_util: number | null };
 };
 
 export type Destino = { tipo: "cartao"; cartao: number } | { tipo: "conta"; forma: string };
@@ -32,6 +38,8 @@ export type InfoFatura = {
   fechamento?: string;
   /** Dia de fechamento atualmente cadastrado no cartão */
   fechamentoCadastrado?: number | null;
+  /** Resumo do contracheque, quando o arquivo é o recibo de pagamento */
+  contracheque?: Contracheque;
 };
 
 const MESES_NOME = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -240,7 +248,7 @@ export function descricaoGenerica(s: string) {
 const REGRAS: [RegExp, string][] = [
   [/\bUBER\b|\b99 ?(APP|POP|TAXI)\b|CABIFY/, "Uber/99"],
   [/IFOOD|IFD\*/, "iFood"],
-  [/ITAU AVISA|AVISO SMS|ANUIDADE|TARIFA|\bIOF\b|JUROS|ENCARGO|MULTA ATRASO|SEGURO (CARTAO|FATURA)|PROTECAO (CARTAO|PREMIADA)/, "Contas"],
+  [/\bAVISA$|AVISO SMS|ANUIDADE|TARIFA|\bIOF\b|JUROS|ENCARGO|MULTA ATRASO|SEGURO (CARTAO|FATURA)|PROTECAO (CARTAO|PREMIADA)/, "Contas"],
   [/NETFLIX|SPOTIFY|PRIME ?VIDEO|AMAZON ?PRIME|DISNEY|HBO|\bMAX\b|GLOBOPLAY|YOUTUBE|DEEZER|APPLE\.COM|ICLOUD|GOOGLE ?(ONE|STORAGE|PLAY)|PLAYSTATION|XBOX|PARAMOUNT|CRUNCHYROLL/, "Assinaturas"],
   [/DROGASIL|RAIA|PAGUE ?MENOS|DROGARIA|FARMACIA|FARMA|PANVEL|PACHECO|EXTRAFARMA|ULTRAFARMA/, "Saúde"],
   [/SUPERPET|\bPET\b|PET ?SHOP|\bPETZ\b|COBASI|VETERIN|RACAO/, "Pet"],
@@ -251,7 +259,7 @@ const REGRAS: [RegExp, string][] = [
   [/RESTAURANTE|LANCHONETE|ESPETINHO|PIZZA|PANIFICADORA|\bPAN\b|BURGER|MC ?DONALD|\bBK\b|OUTBACK|SUBWAY|PADARIA|CAFE|BAR |CHURRASC|SORVET|ACAI|DELIVERY/, "Comida fora"],
   [/MADEIRA|LEROY|TELHA ?NORTE|C ?& ?C\b|TOK ?& ?STOK|MOVEIS|ELETRO|CASAS BAHIA|MAGAZINE|MAGALU/, "Casa/Mobília"],
   [/SYMPLA|INGRESSO|CINEMA|CINEMARK|TEATRO|SHOW|EVENTIM|HOTEL|AIRBNB|BOOKING|LATAM|GOL |AZUL /, "Lazer"],
-  [/ESCOLA|FACULDADE|UNIVERSIDADE|CURSO|UDEMY|ALURA|LIVRARIA|AMAZON ?KINDLE/, "Educação"],
+  [/ESCOLA|FACULDADE|UNIVERSIDADE|CURSO|TREINAMENT|UDEMY|ALURA|LIVRARIA|AMAZON ?KINDLE/, "Educação"],
   [/ACADEMIA|SMART ?FIT|BLUEFIT|CLINICA|LABORAT|HOSPITAL|MEDIC|ODONTO|DENTIST|UNIMED|HAPVIDA|AMIL/, "Saúde"],
   [/SALAO|BARBEAR|BELEZA|COSMETIC|BOTICARIO|NATURA|SEPHORA|MANICURE/, "Beleza"],
   [/ENERGIA|NEOENERGIA|CELPE|ENEL|LIGHT|SABESP|COMPESA|AGUA|ALUGUEL|CONDOMINIO|INTERNET|CLARO|VIVO|\bTIM\b|\bOI\b/, "Moradia"],
@@ -271,15 +279,94 @@ function casarCategoria(nomeLimpo: string, cadastradas: string[]) {
 
 // ---------------------------------------------------------------- prévia
 
+// ---------------------------------------------------------------- contracheque (PDF)
+
+export type Contracheque = { competencia: string; liquido: number; adiantamento: number; bruto: number; descontos: number; empresa: string };
+
+/** Lê o texto do recibo de pagamento: mês de competência, líquido e adiantamento já pago. */
+export function lerContracheque(texto: string): Contracheque {
+  const t = semAcento(texto).toUpperCase().replace(/[ \t]+/g, " ");
+  const m = new RegExp(`(${MESES_NOME.join("|").toUpperCase()})\\s*\\/\\s*(\\d{4})`).exec(t);
+  const liq = /LIQUIDO A RECEBER\s*:?\s*([\d.]+,\d{2})/.exec(t);
+  if (!m || !liq) throw new Error("Não reconheci esse PDF como contracheque (procurei o mês de competência e o \"Líquido a receber\").");
+  const valorDe = (re: RegExp) => { const r = re.exec(t); return r ? lerNumero(r[1]) ?? 0 : 0; };
+  const adt = valorDe(/\bADT\.? SALARIO\s+[\d.]+\s+([\d.]+,\d{2})/) || valorDe(/ADIANTAMENTO[^\n\d]*\s+[\d.]+\s+([\d.]+,\d{2})/);
+  const arred = valorDe(/ARRED\.? ADIANT\.?\s+[\d.]+\s+([\d.]+,\d{2})/);
+  const tot = /TOTAL DE DESCONTOS\s*:?\s*([\d.]+,\d{2})\s+([\d.]+,\d{2})/.exec(t);
+  const emp = /EMPRESA\s*:\s*(.+?)\s+CNPJ/.exec(t);
+  return {
+    competencia: `${m[2]}-${String(MESES_NOME.indexOf(m[1].toLowerCase()) + 1).padStart(2, "0")}`,
+    liquido: lerNumero(liq[1]) ?? 0,
+    // o adiantamento pago no dia 20 é o descontado + o arredondamento que volta no mês seguinte
+    adiantamento: Math.round((adt + arred) * 100) / 100,
+    bruto: tot ? lerNumero(tot[1]) ?? 0 : 0,
+    descontos: tot ? lerNumero(tot[2]) ?? 0 : 0,
+    empresa: emp ? emp[1].trim() : "",
+  };
+}
+
+async function textoDoPdf(buf: ArrayBuffer) {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  const { text } = await extractText(pdf, { mergePages: true });
+  return text;
+}
+
+/** Monta a prévia do contracheque: adiantamento (dia 20 do mês) e salário (5º dia útil do mês seguinte). */
+async function previaContracheque(buf: ArrayBuffer, forma: string) {
+  const cc = lerContracheque(await textoDoPdf(buf));
+  const [ano, mes] = cc.competencia.split("-").map(Number);
+  const prox = mes === 12 ? { ano: ano + 1, mes: 1 } : { ano, mes: mes + 1 };
+  const lista = (await fixos()).filter((f) => f.tipo === "Renda");
+  const fxAdt = lista.find((f) => /ADIANT|VALE/i.test(semAcento(f.descricao)));
+  const fxSal = lista.find((f) => f !== fxAdt && /SALARIO|PAGAMENTO|CONTRA/i.test(semAcento(f.descricao)));
+  const cats = (await categorias()).map((c) => c.nome);
+  const receita = casarCategoria("Receita", cats);
+  const chaveM = (a: number, m: number) => `${a}-${String(m).padStart(2, "0")}`;
+  const itens: { descricao: string; valor: number; a: number; m: number; fx?: Fixo; novo: { descricao: string; dia: number; dia_util: number | null } }[] = [];
+  if (cc.adiantamento > 0) itens.push({ descricao: "Adiantamento salarial", valor: cc.adiantamento, a: ano, m: mes, fx: fxAdt,
+    novo: { descricao: "Adiantamento salarial", dia: 20, dia_util: null } });
+  itens.push({ descricao: "Salário", valor: cc.liquido, a: prox.ano, m: prox.mes, fx: fxSal,
+    novo: { descricao: "Salário", dia: 5, dia_util: 5 } });
+
+  const pagos = await pagosDosFixos(itens.map((i) => chaveM(i.a, i.m)));
+  const linhas: LinhaImport[] = [];
+  for (const [n, it] of itens.entries()) {
+    const regra = it.fx ?? ({ dia: it.novo.dia, dia_util: it.novo.dia_util } as Fixo);
+    const data = `${chaveM(it.a, it.m)}-${String(diaDoFixo(regra, it.a, it.m)).padStart(2, "0")}`;
+    const linha: LinhaImport = {
+      n, incluir: true, data, descricao: it.fx?.descricao ?? it.descricao, original: `${it.descricao} ${MESES_NOME[mes - 1]}/${ano}${cc.empresa ? " · " + cc.empresa : ""}`,
+      valor: it.valor, parcelaAtual: 1, parcelas: 1, entrada: true, tipo: "Renda", categoria: it.fx?.categoria || receita,
+      situacao: "novo", fixoMes: chaveM(it.a, it.m),
+    };
+    const real = it.fx ? pagos.get(`${it.fx.id}|${linha.fixoMes}`) : undefined;
+    if (it.fx && real != null && Math.abs(real - it.valor) <= 0.01) {
+      linha.incluir = false; linha.situacao = "duplicado"; linha.motivo = `já confirmado no fixo "${it.fx.descricao}"`;
+    } else if (it.fx) {
+      linha.fixoId = it.fx.id; linha.fixoNome = it.fx.descricao;
+      linha.motivo = `confirma o fixo "${it.fx.descricao}" (previsto ${it.fx.valor.toFixed(2).replace(".", ",")})`;
+    } else {
+      linha.fixoNovo = it.novo; linha.fixoNome = `${it.novo.descricao} (novo fixo, ${it.novo.dia_util ? it.novo.dia_util + "º dia útil" : "dia " + it.novo.dia})`;
+      linha.motivo = `cria o fixo "${it.novo.descricao}" e marca este mês como recebido`;
+      // já lançado à mão?
+      const ja = await q(`SELECT 1 FROM lancamentos WHERE tipo='Renda' AND abs(valor - $1) <= 0.01 AND data BETWEEN $2::date - 5 AND $2::date + 5`, [it.valor, data]);
+      if (ja.length) { linha.incluir = false; linha.situacao = "duplicado"; linha.motivo = "já lançado (mesmo valor, data próxima)"; delete linha.fixoNovo; }
+    }
+    linhas.push(linha);
+  }
+  return { linhas, info: { contracheque: cc } as InfoFatura };
+}
+
 export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, destino: Destino):
   Promise<{ linhas: LinhaImport[]; info: InfoFatura }> {
   const nome = nomeArquivo.toLowerCase();
+  if (nome.endsWith(".pdf")) return previaContracheque(buf, destino.tipo === "conta" ? destino.forma : "Débito");
   let brutas: Bruta[];
   let info: InfoFatura = {};
   if (nome.endsWith(".xlsx")) ({ brutas, info } = await lerXlsxItau(buf));
   else if (nome.endsWith(".ofx") || nome.endsWith(".qfx")) brutas = lerOfx(decodificar(buf));
   else if (nome.endsWith(".csv") || nome.endsWith(".txt")) brutas = lerCsv(decodificar(buf));
-  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú/Credicard), o extrato em .ofx ou .csv (Bradesco).");
+  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú), o extrato em .ofx ou .csv (Bradesco, Flash) ou o contracheque em .pdf.");
   if (!brutas.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é a fatura/extrato exportado pelo banco.");
 
   if (destino.tipo === "cartao") {
@@ -354,7 +441,58 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
     }
     return linha;
   });
+
+  // extrato da conta: entradas/saídas que são o valor real de um fixo (salário, adiantamento, aluguel…)
+  if (destino.tipo === "conta") await casarComFixos(linhas, ini, fim);
   return { linhas, info };
+}
+
+const diasEntre = (a: string, b: string) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+
+/** Liga cada crédito/débito do extrato ao fixo que ele "paga" naquele mês (data próxima e valor compatível). */
+async function casarComFixos(linhas: LinhaImport[], ini: string, fim: string) {
+  const lista = (await fixos()).filter((f) => !/^Cartão/.test(f.forma));
+  if (!lista.length) return;
+  const meses: string[] = [];
+  for (let d = new Date(`${ini.slice(0, 7)}-01T12:00:00Z`); d.toISOString().slice(0, 7) <= fim.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1))
+    meses.push(d.toISOString().slice(0, 7));
+  const pagos = await pagosDosFixos(meses);
+  // candidatos: cada fixo em cada mês do extrato
+  const cands = lista.flatMap((f) => meses
+    .filter((m) => `${m}-01` >= f.inicio.slice(0, 7) + "-01" && (!f.fim || f.fim >= `${m}-01`))
+    .map((m) => {
+      const [a, ms] = m.split("-").map(Number);
+      return { f, mes: m, data: `${m}-${String(diaDoFixo(f, a, ms)).padStart(2, "0")}`, chave: `${f.id}|${m}`, usado: false };
+    }));
+  for (const l of linhas) {
+    if (l.situacao !== "novo" || l.parcelas > 1) continue;
+    let melhor: (typeof cands)[number] | null = null, nota = Infinity;
+    for (const c of cands) {
+      if (c.usado || (c.f.tipo === "Renda") !== l.entrada) continue;
+      const dd = diasEntre(l.data, c.data);
+      const real = pagos.get(c.chave);
+      if (real != null) {
+        // mês já confirmado (ex.: pelo contracheque): só serve para reconhecer o mesmo valor e não lançar em dobro
+        if (Math.abs(real - l.valor) > 0.01 || Math.abs(dd) > 7) continue;
+      } else {
+        // ainda não confirmado: data até 3 dias (entrada) / 5 dias (despesa) do previsto e valor até 15% diferente
+        if (Math.abs(dd) > (c.f.tipo === "Renda" ? 3 : 5) || Math.abs(l.valor / c.f.valor - 1) > 0.15) continue;
+      }
+      const razao = l.valor / c.f.valor;
+      const n = Math.abs(dd) + Math.abs(razao - 1) * 10;
+      if (n < nota) { nota = n; melhor = c; }
+    }
+    if (!melhor) continue;
+    melhor.usado = true;
+    const real = pagos.get(melhor.chave);
+    if (real != null) {
+      l.incluir = false; l.situacao = "duplicado"; l.motivo = `já confirmado no fixo "${melhor.f.descricao}"`;
+    } else {
+      l.fixoId = melhor.f.id; l.fixoMes = melhor.mes; l.fixoNome = melhor.f.descricao;
+      l.tipo = melhor.f.tipo; l.categoria = melhor.f.categoria || l.categoria;
+      l.motivo = `confirma o fixo "${melhor.f.descricao}" (previsto ${melhor.f.valor.toFixed(2).replace(".", ",")})`;
+    }
+  }
 }
 
 /** Mês (AAAA-MM-01) que fica `atras` meses antes de `mes`. */
@@ -365,15 +503,33 @@ function mesAntes(mes: string, atras: number) {
 
 /** Grava as linhas escolhidas e lembra as categorias para as próximas importações. */
 export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, info: InfoFatura = {}, atualizarFechamento = false) {
+  // contracheque: o salário cai na conta, nunca no cartão
+  if (destino.tipo === "cartao" && linhas.some((l) => l.fixoId || l.fixoNovo)) destino = { tipo: "conta", forma: "Débito" };
   const mesFatura = destino.tipo === "cartao" && info.mes ? info.mes : null;
   if (destino.tipo === "cartao" && atualizarFechamento && info.fechamento) {
     await q(`UPDATE cartoes SET fechamento=$1 WHERE numero=$2`, [Number(info.fechamento.slice(8, 10)), destino.cartao]);
   }
   const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
-  let nLanc = 0, nParc = 0;
+  let nLanc = 0, nParc = 0, nFixos = 0;
   for (const l of linhas) {
     if (!l.incluir) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.data) || !(l.valor > 0)) continue;
+    if (destino.tipo === "conta" && l.fixoNovo && !l.fixoId && /^\d{4}-\d{2}$/.test(l.fixoMes ?? "")) {
+      // primeiro contracheque: cria o fixo (salário no 5º dia útil / adiantamento no dia 20)
+      const nf = l.fixoNovo;
+      const r = await q<{ id: number }>(`INSERT INTO fixos (descricao, dia, dia_util, tipo, valor, categoria, forma, obs, inicio)
+               VALUES ($1,$2,$3,'Renda',$4,$5,$6,'criado pelo contracheque',$7) RETURNING id`,
+        [String(nf.descricao).slice(0, 100), Math.min(31, Math.max(1, Number(nf.dia) || 1)), nf.dia_util ? Math.min(22, Number(nf.dia_util)) : null,
+         l.valor, l.categoria, forma, `${l.fixoMes}-01`]);
+      l.fixoId = r[0].id;
+    }
+    if (destino.tipo === "conta" && l.fixoId && /^\d{4}-\d{2}$/.test(l.fixoMes ?? "")) {
+      // marca o fixo como recebido/pago naquele mês, com o valor que realmente caiu
+      await q(`INSERT INTO fixos_pagos (fixo_id, mes, valor) VALUES ($1,$2,$3)
+               ON CONFLICT (fixo_id, mes) DO UPDATE SET valor=EXCLUDED.valor`, [Number(l.fixoId), l.fixoMes, l.valor]);
+      nFixos++;
+      continue;
+    }
     const desc = String(l.descricao || l.original).trim().slice(0, 200);
     const tipo = ["Renda", "Necessidades", "Desejos", "Poupança"].includes(l.tipo) ? l.tipo : "Desejos";
     if (destino.tipo === "cartao" && l.parcelas > 1) {
@@ -396,5 +552,5 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
         [chaveDescricao(desc), l.categoria, tipo]);
     }
   }
-  return { nLanc, nParc };
+  return { nLanc, nParc, nFixos };
 }

@@ -164,6 +164,10 @@ async function criar() {
     mes TEXT NOT NULL,
     PRIMARY KEY (fixo_id, mes)
   )`);
+  // Fixo que cai no "N-ésimo dia útil" (ex.: salário no 5º dia útil)
+  await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS dia_util INT`);
+  // Valor que realmente entrou/saiu naquele mês (vem da importação do extrato)
+  await s.query(`ALTER TABLE fixos_pagos ADD COLUMN IF NOT EXISTS valor NUMERIC(12,2)`);
   // ---- Melhoria 3 ----
   await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS categoria TEXT NOT NULL DEFAULT ''`);
   // Limite mensal de gastos por categoria (vale para todos os meses)

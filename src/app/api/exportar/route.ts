@@ -138,7 +138,7 @@ export async function GET(req: NextRequest) {
   ]);
   for (const x of listaFixos) {
     ws4.addRow({
-      dia: x.dia, descricao: x.descricao, tipo: x.tipo, categoria: x.categoria, forma: nomeForma[x.forma] ?? x.forma,
+      dia: x.dia_util ? `${x.dia_util}º dia útil` : x.dia, descricao: x.descricao, tipo: x.tipo, categoria: x.categoria, forma: nomeForma[x.forma] ?? x.forma,
       valor: x.valor, inicio: dataExcel(x.inicio), fim: x.fim ? dataExcel(x.fim) : null, obs: x.obs,
     });
   }

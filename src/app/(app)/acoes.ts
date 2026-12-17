@@ -102,6 +102,8 @@ export async function salvarFixo(form: FormData) {
   await exigirLogin();
   const id = Number(form.get("id")) || 0;
   const dia = Math.min(31, Math.max(1, Number(form.get("dia")) || 1));
+  const util = form.get("modo") === "util";
+  if (util && dia > 22) redirect("/fixos?erro=" + encodeURIComponent("Dia útil vai de 1 a 22"));
   const tipo = String(form.get("tipo"));
   const valor = num(form.get("valor"));
   const descricao = String(form.get("descricao") ?? "").trim();
@@ -109,15 +111,15 @@ export async function salvarFixo(form: FormData) {
   const fim = String(form.get("fim") || "") || null;
   if (!descricao || !(valor > 0) || !TIPOS_OK.includes(tipo)) redirect("/fixos?erro=" + encodeURIComponent("Preencha descrição, tipo e valor"));
   const campos = [descricao, dia, tipo, valor, String(form.get("categoria") ?? ""), String(form.get("forma") ?? ""),
-    String(form.get("obs") ?? "").trim(), inicio ? `${inicio}-01` : null, fim ? `${fim}-01` : null];
+    String(form.get("obs") ?? "").trim(), inicio ? `${inicio}-01` : null, fim ? `${fim}-01` : null, util ? dia : null];
   if (id) {
     await q(`UPDATE fixos SET descricao=$1, dia=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, obs=$7,
-             inicio=COALESCE($8::date, inicio), fim=(date_trunc('month', $9::date) + interval '1 month - 1 day')::date
-             WHERE id=$10`, [...campos, id]);
+             inicio=COALESCE($8::date, inicio), fim=(date_trunc('month', $9::date) + interval '1 month - 1 day')::date,
+             dia_util=$10 WHERE id=$11`, [...campos, id]);
   } else {
-    await q(`INSERT INTO fixos (descricao, dia, tipo, valor, categoria, forma, obs, inicio, fim)
+    await q(`INSERT INTO fixos (descricao, dia, tipo, valor, categoria, forma, obs, inicio, fim, dia_util)
              VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::date, date_trunc('month', now())::date),
-                     (date_trunc('month', $9::date) + interval '1 month - 1 day')::date)`, campos);
+                     (date_trunc('month', $9::date) + interval '1 month - 1 day')::date, $10)`, campos);
   }
   revalidatePath("/fixos");
   revalidatePath("/");

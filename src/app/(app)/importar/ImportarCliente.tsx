@@ -46,11 +46,11 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
     : destino ? `Conta (${destino.forma})` : "";
 
   if (resultado.gravado) {
-    const { nLanc, nParc } = resultado.gravado;
+    const { nLanc, nParc, nFixos = 0 } = resultado.gravado;
     return (
       <div className="card p-6 space-y-3">
         <h2 className="text-xl font-semibold text-green-700">✅ Importação concluída</h2>
-        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
+        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados{nFixos > 0 ? `, e ${nFixos} fixo(s) confirmados com o valor real` : ""}. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
         <div className="flex gap-2">
           <Link href="/" className="btn">Ver painel</Link>
           <a href="/importar" className="btn-sec">Importar outro arquivo</a>
@@ -63,9 +63,9 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
     <div className="space-y-4">
       <form action={analisar} className="card p-4 grid sm:grid-cols-[2fr_1.5fr_auto] gap-3 items-end">
         <div>
-          <label className="rotulo">Arquivo da fatura ou extrato</label>
-          <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx,.csv,.txt" required className="campo py-1.5" />
-          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard (.xlsx), extratos do Bradesco e do Flash (.csv) e extratos .ofx (quase todos os bancos).</p>
+          <label className="rotulo">Arquivo da fatura, extrato ou contracheque</label>
+          <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx,.csv,.txt,.pdf" required className="campo py-1.5" />
+          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard (.xlsx), extratos do Bradesco e do Flash (.csv), extratos .ofx (quase todos os bancos) e o contracheque (.pdf — nele o "Esse arquivo é de" não importa).</p>
         </div>
         <div>
           <label className="rotulo">Esse arquivo é de</label>
@@ -106,6 +106,17 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
               <span className="text-amber-700">{linhas.filter((l) => l.situacao === "duplicado").length} já existiam (desmarcadas)</span>
             )}
           </div>
+
+          {previa.info?.contracheque && (
+            <div className="card p-3 text-sm bg-blue-50 border border-blue-200 space-y-1">
+              <p>💼 Contracheque de <b>{new Date(previa.info.contracheque.competencia + "-15T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</b>
+                {previa.info.contracheque.empresa && <> · {previa.info.contracheque.empresa}</>}</p>
+              <p className="text-gray-700">Bruto {brl(previa.info.contracheque.bruto)} − descontos {brl(previa.info.contracheque.descontos)}{" "}
+                (o adiantamento de {brl(previa.info.contracheque.adiantamento)} já está nos descontos) = líquido <b>{brl(previa.info.contracheque.liquido)}</b>.</p>
+              <p className="text-xs text-gray-600">O adiantamento entra no dia 20 deste mês e o líquido no 5º dia útil do mês seguinte, como entradas fixas.
+                Se o extrato do banco trouxer o mesmo valor, ele aparece como "já existe" e não conta em dobro.</p>
+            </div>
+          )}
 
           {previa.info?.fechamento && Number(previa.info.fechamento.slice(8, 10)) !== previa.info.fechamentoCadastrado && (
             <label className="card p-3 flex items-start gap-2 text-sm bg-amber-50 border border-amber-200">
@@ -164,7 +175,13 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
                       </select>
                     </td>
                     <td className="p-2 text-xs whitespace-nowrap">
-                      {l.situacao === "novo" && <span className="text-green-700">novo</span>}
+                      {l.situacao === "novo" && (l.fixoId
+                        ? <span className="text-blue-700" title={l.motivo}>🔁 confirma fixo<br /><span className="text-gray-500">{l.fixoNome}</span>
+                            <button type="button" onClick={() => setLinhas((ls) => ls.map((x) => x.n === l.n ? { ...x, fixoId: undefined, fixoNome: undefined, fixoMes: undefined, motivo: undefined } : x))}
+                              className="block text-[11px] text-gray-500 underline">não é esse fixo</button></span>
+                        : l.fixoNovo
+                        ? <span className="text-blue-700" title={l.motivo}>➕ novo fixo<br /><span className="text-gray-500">{l.fixoNome}</span></span>
+                        : <span className="text-green-700">novo</span>)}
                       {l.situacao === "duplicado" && <span className="text-amber-700" title={l.motivo}>já existe</span>}
                       {l.situacao === "ignorado" && <span className="text-gray-500" title={l.motivo}>{l.motivo}</span>}
                     </td>
