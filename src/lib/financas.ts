@@ -1,7 +1,7 @@
 import { q } from "./db";
 
 export const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança"] as const;
-export const FORMAS_FIXAS = ["Pix", "Débito", "Dinheiro"];
+export const FORMAS_FIXAS = ["Pix", "Débito", "Dinheiro", "Vale-alimentação"];
 export const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
   "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 

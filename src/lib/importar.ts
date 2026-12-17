@@ -48,7 +48,8 @@ export function chaveDescricao(s: string) {
 /** Tira o "BR" que o banco cola no fim e espaços repetidos. */
 export function limparDescricao(s: string) {
   let t = String(s ?? "").replace(/\s+/g, " ").trim();
-  if (/BR$/.test(t) && t.length > 4) t = t.slice(0, -2).trim();
+  if (/ BRA$/.test(t)) t = t.slice(0, -4).trim();            // Flash e outros: "... PAULISTA BRA"
+  else if (/BR$/.test(t) && t.length > 4) t = t.slice(0, -2).trim();
   return t;
 }
 
@@ -195,7 +196,7 @@ function lerCsv(txt: string): Bruta[] {
       for (const sp of [";", ",", "\t"]) {
         const t = dividir(bruta, sp).map((c) => semAcento(c).toLowerCase());
         const iData = t.findIndex((c) => c === "data" || c.startsWith("data "));
-        const iTexto = t.findIndex((c) => /^(historico|descricao|lancamento|estabelecimento|titulo)/.test(c));
+        const iTexto = t.findIndex((c) => /^(historico|descricao|lancamento|estabelecimento|titulo|movimentacao)/.test(c));
         const iCred = t.findIndex((c) => c.startsWith("credito"));
         const iDeb = t.findIndex((c) => c.startsWith("debito"));
         const iValor = t.findIndex((c) => c === "valor" || c.startsWith("valor (") || c.startsWith("valor r$"));
@@ -240,12 +241,12 @@ const REGRAS: [RegExp, string][] = [
   [/IFOOD|IFD\*/, "iFood"],
   [/NETFLIX|SPOTIFY|PRIME ?VIDEO|AMAZON ?PRIME|DISNEY|HBO|\bMAX\b|GLOBOPLAY|YOUTUBE|DEEZER|APPLE\.COM|ICLOUD|GOOGLE ?(ONE|STORAGE|PLAY)|PLAYSTATION|XBOX|PARAMOUNT|CRUNCHYROLL/, "Assinaturas"],
   [/DROGASIL|RAIA|PAGUE ?MENOS|DROGARIA|FARMACIA|FARMA|PANVEL|PACHECO|EXTRAFARMA|ULTRAFARMA/, "Saúde"],
-  [/PET|VETERIN|COBASI|PETZ/, "Pet"],
+  [/SUPERPET|\bPET\b|PET ?SHOP|\bPETZ\b|COBASI|VETERIN|RACAO/, "Pet"],
   [/CALCADO|TERNO|RENNER|RIACHUELO|\bC ?& ?A\b|\bCEA\b|SHEIN|ZARA|HERING|MARISA|CENTAURO|NETSHOES|DAFITI|CAMISA|MODA|ROUPA/, "Roupas"],
   [/POSTO|SHELL|IPIRANGA|PETROBRAS|\bBR MANIA|COMBUST|AUTO ?POSTO/, "Transporte"],
   [/MOTOS|AUTO ?PECAS|AUTOPECAS|MECANIC|OFICINA|PNEU|LAVA ?JATO|ESTACIONAMENTO|SEM ?PARAR|CONECTCAR|VELOE/, "Veiculo"],
-  [/SUPERMERC|ATACAD|ASSAI|CARREFOUR|\bEXTRA\b|PAO DE ACUCAR|MERCADO(?! ?(LIVRE|PAGO))|HORTIFRUTI|SACOLAO|MATEUS|BOMPRECO|ATAKAREJO|NORDESTAO/, "Mercado"],
-  [/RESTAURANTE|LANCHONETE|PIZZA|BURGER|MC ?DONALD|\bBK\b|OUTBACK|SUBWAY|PADARIA|CAFE|BAR |CHURRASC|SORVET|ACAI|DELIVERY/, "Comida fora"],
+  [/SUPERMERC|ATACAD|ASSAI|CARREFOUR|\bEXTRA\b|PAO DE ACUCAR|MERCADO(?! ?(LIVRE|PAGO))|HORTIFRUTI|SACOLAO|MATEUS|BOMPRECO|ATAKAREJO|ATACAREJO|ATACADAO|NORDESTAO|VAREJO|MERCEARIA|FRUTARIA|ACOUGUE|HIPER/, "Mercado"],
+  [/RESTAURANTE|LANCHONETE|ESPETINHO|PIZZA|PANIFICADORA|\bPAN\b|BURGER|MC ?DONALD|\bBK\b|OUTBACK|SUBWAY|PADARIA|CAFE|BAR |CHURRASC|SORVET|ACAI|DELIVERY/, "Comida fora"],
   [/MADEIRA|LEROY|TELHA ?NORTE|C ?& ?C\b|TOK ?& ?STOK|MOVEIS|ELETRO|CASAS BAHIA|MAGAZINE|MAGALU/, "Casa/Mobília"],
   [/SYMPLA|INGRESSO|CINEMA|CINEMARK|TEATRO|SHOW|EVENTIM|HOTEL|AIRBNB|BOOKING|LATAM|GOL |AZUL /, "Lazer"],
   [/ESCOLA|FACULDADE|UNIVERSIDADE|CURSO|UDEMY|ALURA|LIVRARIA|AMAZON ?KINDLE/, "Educação"],
