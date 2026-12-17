@@ -15,18 +15,31 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   if (await logado()) redirect("/");
   const { erro } = await searchParams;
   return (
-    <main className="min-h-screen flex items-center justify-center p-4 bg-[#141a24]">
-      <form action={entrar} className="card w-full max-w-sm p-6 space-y-4">
+    <main
+      className="min-h-screen flex items-center justify-center p-4 bg-[#0b1220] bg-cover bg-center"
+      style={{
+        // camada escura por cima da imagem para o formulário ficar legível
+        backgroundImage: "linear-gradient(135deg, rgba(5,10,25,.55), rgba(5,10,25,.75)), url('/login-bg.jpg')",
+      }}
+    >
+      <form action={entrar} className="w-full max-w-sm p-6 space-y-4 rounded-2xl bg-white/90 backdrop-blur-md shadow-2xl ring-1 ring-white/40">
         <div>
           <h1 className="text-2xl font-bold">📈 Gestão Julio Cesar</h1>
           <p className="text-sm text-gray-500">Entre para ver suas finanças</p>
         </div>
         <div>
           <label className="rotulo" htmlFor="senha">Senha</label>
-          <input id="senha" name="senha" type="password" className="campo" autoFocus required />
+          <input id="senha" name="senha" type="password" autoFocus required
+            className="w-full rounded-[10px] border border-[#c7d4ea] bg-white px-3 py-2.5 text-[15px] outline-none transition focus:border-[#1e88ff] focus:ring-4 focus:ring-[#1e88ff]/25" />
         </div>
         {erro && <p className="text-sm text-red-600">Senha incorreta.</p>}
-        <button className="btn w-full">Entrar</button>
+        <button
+          className="w-full rounded-[10px] py-2.5 font-semibold text-white transition
+                     bg-gradient-to-r from-[#0b5ed7] via-[#1e88ff] to-[#22c1ff]
+                     shadow-[0_0_18px_rgba(34,160,255,.55)] hover:shadow-[0_0_28px_rgba(34,193,255,.85)]
+                     hover:brightness-110 active:scale-[.98]">
+          Entrar
+        </button>
       </form>
     </main>
   );
