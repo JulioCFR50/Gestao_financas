@@ -2,13 +2,26 @@ import { neon } from "@neondatabase/serverless";
 import { Pool } from "pg";
 
 type Exec = { query: (text: string, params?: unknown[]) => Promise<any[]> };
+
+/**
+ * Acha o endereço do banco qualquer que seja o nome que a Vercel/Neon criou:
+ * DATABASE_URL, POSTGRES_URL ou com prefixo (ex.: STORAGE_DATABASE_URL, NEON_POSTGRES_URL).
+ */
+function urlDoBanco(): string | undefined {
+  const env = process.env;
+  if (env.DATABASE_URL) return env.DATABASE_URL;
+  if (env.POSTGRES_URL) return env.POSTGRES_URL;
+  const chaves = Object.keys(env);
+  const k = chaves.find((c) => /DATABASE_URL$/.test(c)) ?? chaves.find((c) => /POSTGRES_URL$/.test(c));
+  return k ? env[k] : undefined;
+}
 let _sql: Exec | null = null;
 
 /** Na Vercel usa o driver HTTP da Neon; em banco local (localhost) usa o driver pg comum. */
 export function sql(): Exec {
   if (!_sql) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error("DATABASE_URL não configurada. Adicione a Neon em Vercel > Storage.");
+    const url = urlDoBanco();
+    if (!url) throw new Error("Banco não configurado. Conecte a Neon em Vercel > Storage e faça o Redeploy.");
     if (/@(localhost|127\.0\.0\.1)[:/]/.test(url)) {
       const pool = new Pool({ connectionString: url });
       _sql = { query: async (t, p) => (await pool.query(t, p as any[])).rows };
