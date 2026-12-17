@@ -164,6 +164,13 @@ async function criar() {
     mes TEXT NOT NULL,
     PRIMARY KEY (fixo_id, mes)
   )`);
+  // ---- Melhoria 3 ----
+  await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS categoria TEXT NOT NULL DEFAULT ''`);
+  // Limite mensal de gastos por categoria (vale para todos os meses)
+  await s.query(`CREATE TABLE IF NOT EXISTS orcamentos (
+    categoria TEXT PRIMARY KEY,
+    limite NUMERIC(12,2) NOT NULL CHECK (limite > 0)
+  )`);
   // Patrimônio: grupos iguais aos da planilha; campos específicos ficam em "dados"
   await s.query(`CREATE TABLE IF NOT EXISTS patrimonio (
     id SERIAL PRIMARY KEY,

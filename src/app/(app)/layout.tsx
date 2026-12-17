@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { exigirLogin, encerrarSessao } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import InstalarApp from "@/components/InstalarApp";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ const MENU = [
   { href: "/lancamentos", txt: "🧾 Lançamentos" },
   { href: "/busca", txt: "🔎 Buscar" },
   { href: "/fixos", txt: "🔁 Fixos" },
+  { href: "/orcamento", txt: "📊 Orçamento" },
   { href: "/balanco", txt: "📅 Balanço" },
   { href: "/metas", txt: "🎯 Metas" },
   { href: "/patrimonio", txt: "💰 Patrimônio" },
@@ -34,7 +36,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <Link key={m.href} href={m.href} className="px-3 py-1.5 rounded-lg hover:bg-white/10">{m.txt}</Link>
             ))}
           </nav>
-          <form action={sair} className="ml-auto">
+          <div className="ml-auto"><InstalarApp /></div>
+          <form action={sair}>
             <button className="text-sm text-white/70 hover:text-white">Sair</button>
           </form>
         </div>

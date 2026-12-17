@@ -15,7 +15,7 @@ export type Lancamento = {
 };
 export type ParcelaMes = {
   id: number; descricao: string; cartao: number; valor_total: number; parcelas: number;
-  atual: number; valor_parcela: number; data: string;
+  atual: number; valor_parcela: number; data: string; categoria?: string;
 };
 
 export const codigoCartao = (n: number) => `Cartão ${String(n).padStart(2, "0")}`;
@@ -89,7 +89,7 @@ export function expandirParcelas(parcs: any[], cards: Cartao[], idx: number): Pa
 
 async function parceladosDesde(dataIni: string) {
   return q(
-    `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data
+    `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data, categoria
        FROM parcelados WHERE data >= $1 ORDER BY data DESC, id DESC`, [dataIni]);
 }
 
@@ -136,14 +136,14 @@ export function resumo(lanc: Lancamento[], parc: ParcelaMes[], cards: Cartao[], 
   for (const l of lanc) if (l.tipo === "Necessidades" || l.tipo === "Desejos") porDia[Number(l.data.slice(8, 10)) - 1] += l.valor;
   for (const p of parc) porDia[Number(p.data.slice(8, 10)) - 1] += p.valor_parcela;
 
-  const porCategoria = new Map<string, number>();
-  for (const l of lanc) if (l.tipo !== "Renda") porCategoria.set(l.categoria || "Sem categoria", (porCategoria.get(l.categoria || "Sem categoria") ?? 0) + l.valor);
+  const porCategoria = gastosPorCategoria(lanc, parc);
 
   return {
     entradas, necessidades, desejos, investido, saidas, saldo, totalParcelas,
     termometro: entradas > 0 ? (saidas / entradas) * 100 : 0,
     faturas, porDia,
     porCategoria: [...porCategoria.entries()].sort((a, b) => b[1] - a[1]),
+    previsao: previsao(lanc, parc),
   };
 }
 
@@ -165,17 +165,17 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
     if (!(total > 0)) throw new Error("Valor total inválido");
     if (!(n >= 1 && n <= 48)) throw new Error("Parcelas deve ser de 1 a 48");
     if (!cards.some((c) => c.numero === numero)) throw new Error("Cartão inválido");
-    const valsP = [data, descricao, numero, Math.round(total * 100) / 100, n];
+    const valsP = [data, descricao, numero, Math.round(total * 100) / 100, n, String(d.categoria ?? "")];
     if (editId) {
       const u = await q<{ id: number }>(
-        `UPDATE parcelados SET data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5 WHERE id=$6 RETURNING id`,
+        `UPDATE parcelados SET data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5, categoria=$6 WHERE id=$7 RETURNING id`,
         [...valsP, editId]
       );
       if (!u.length) throw new Error("Compra não encontrada");
       return { tabela: "parcelados", id: editId, msg: "Compra parcelada alterada" };
     }
     const r = await q<{ id: number }>(
-      `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, origem) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
       [...valsP, origem]
     );
     return { tabela: "parcelados", id: r[0].id, msg: `${n}x de ${brl(total / n)} lançado a partir de ${data.slice(5, 7)}/${data.slice(0, 4)}` };
@@ -214,11 +214,11 @@ export async function lancamentoPorId(id: number): Promise<Lancamento | null> {
   return (r[0] as Lancamento) ?? null;
 }
 
-export type Parcelado = { id: number; data: string; descricao: string; cartao: number; valor_total: number; parcelas: number };
+export type Parcelado = { id: number; data: string; descricao: string; cartao: number; valor_total: number; parcelas: number; categoria: string };
 
 export async function parceladoPorId(id: number): Promise<Parcelado | null> {
   const r = await q(
-    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas, categoria
        FROM parcelados WHERE id=$1`, [id]);
   return (r[0] as Parcelado) ?? null;
 }
@@ -227,7 +227,8 @@ export async function parceladoPorId(id: number): Promise<Parcelado | null> {
 export type Filtros = { q?: string; tipo?: string; categoria?: string; forma?: string; de?: string; ate?: string };
 
 /** Procura lançamentos e compras parceladas com os filtros informados (todos opcionais). */
-export async function buscar(f: Filtros) {
+export async function buscar(f: Filtros, limite = 500) {
+  const lim = Math.max(1, Math.min(50000, Math.floor(limite)));
   const conds: string[] = [];
   const params: unknown[] = [];
   const add = (sqlTxt: string, v: unknown) => { params.push(v); conds.push(sqlTxt.replace("?", `$${params.length}`)); };
@@ -241,15 +242,16 @@ export async function buscar(f: Filtros) {
   const lanc = (await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
             categoria, forma, pago, obs, meta_id
-       FROM lancamentos ${where} ORDER BY data DESC, id DESC LIMIT 500`, params)) as Lancamento[];
+       FROM lancamentos ${where} ORDER BY data DESC, id DESC LIMIT ${lim}`, params)) as Lancamento[];
 
   // Compras parceladas: só entram se o filtro não exclui (tipo/categoria não se aplicam a elas)
   let parc: Parcelado[] = [];
-  if (!f.tipo && !f.categoria) {
+  if (!f.tipo) {
     const pc: string[] = [];
     const pp: unknown[] = [];
     const addP = (sqlTxt: string, v: unknown) => { pp.push(v); pc.push(sqlTxt.replace("?", `$${pp.length}`)); };
     if (f.q?.trim()) addP(`descricao ILIKE ?`, `%${f.q.trim()}%`);
+    if (f.categoria) addP(`categoria = ?`, f.categoria);
     if (f.forma) {
       const n = Number(f.forma.replace(/\D/g, ""));
       if (f.forma.startsWith("Cartão") && n) addP(`cartao = ?`, n); else pc.push("false");
@@ -257,8 +259,8 @@ export async function buscar(f: Filtros) {
     if (f.de && /^\d{4}-\d{2}-\d{2}$/.test(f.de)) addP(`data >= ?`, f.de);
     if (f.ate && /^\d{4}-\d{2}-\d{2}$/.test(f.ate)) addP(`data <= ?`, f.ate);
     parc = (await q(
-      `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas
-         FROM parcelados ${pc.length ? "WHERE " + pc.join(" AND ") : ""} ORDER BY data DESC, id DESC LIMIT 200`, pp)) as Parcelado[];
+      `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas, categoria
+         FROM parcelados ${pc.length ? "WHERE " + pc.join(" AND ") : ""} ORDER BY data DESC, id DESC LIMIT ${lim}`, pp)) as Parcelado[];
   }
   return { lanc, parc };
 }
@@ -404,4 +406,38 @@ export async function patrimonio(): Promise<ItemPatrimonio[]> {
     `SELECT id, grupo, descricao, valor::float AS valor, dados, to_char(atualizado_em,'YYYY-MM-DD') AS atualizado_em
        FROM patrimonio ORDER BY grupo, id`
   )) as ItemPatrimonio[];
+}
+
+// ======================= Melhoria 3 =======================
+
+/** Gastos do mês por categoria: Necessidades + Desejos (lançamentos e fixos) + parcelas do cartão. */
+export function gastosPorCategoria(lanc: Lancamento[], parc: ParcelaMes[]) {
+  const m = new Map<string, number>();
+  const somar = (cat: string, v: number) => m.set(cat || "Sem categoria", (m.get(cat || "Sem categoria") ?? 0) + v);
+  for (const l of lanc) if (l.tipo === "Necessidades" || l.tipo === "Desejos") somar(l.categoria, l.valor);
+  for (const p of parc) somar(p.categoria ?? "", p.valor_parcela);
+  return m;
+}
+
+/** O que já aconteceu e o que ainda falta no mês, para prever o saldo final. */
+export function previsao(lanc: Lancamento[], parc: ParcelaMes[]) {
+  const s = (f: (l: Lancamento) => boolean) => lanc.filter(f).reduce((t, l) => t + l.valor, 0);
+  const recebido = s((l) => l.tipo === "Renda" && l.pago);
+  const aReceber = s((l) => l.tipo === "Renda" && !l.pago);
+  const pago = s((l) => l.tipo !== "Renda" && l.pago);
+  const aPagar = s((l) => l.tipo !== "Renda" && !l.pago);
+  const parcelas = parc.reduce((t, p) => t + p.valor_parcela, 0);
+  return { recebido, aReceber, pago, aPagar, parcelas, saldoAtual: recebido - pago, saldoPrevisto: recebido + aReceber - pago - aPagar - parcelas };
+}
+
+/** No ritmo atual, quanto os gastos variáveis (lançados à mão, sem fixos) devem somar no fim do mês. */
+export function projecaoVariaveis(lanc: Lancamento[], diaHoje: number, diasNoMes: number) {
+  const variaveis = lanc.filter((l) => !l.fixoId && (l.tipo === "Necessidades" || l.tipo === "Desejos"))
+    .reduce((t, l) => t + l.valor, 0);
+  return diaHoje > 0 ? (variaveis / diaHoje) * diasNoMes : variaveis;
+}
+
+export async function orcamentos(): Promise<Map<string, number>> {
+  const r = await q<{ categoria: string; limite: number }>(`SELECT categoria, limite::float AS limite FROM orcamentos`);
+  return new Map(r.map((x) => [x.categoria, x.limite]));
 }

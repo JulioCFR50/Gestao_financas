@@ -6,7 +6,7 @@ import { lancar } from "../acoes";
 export type Inicial =
   | { modo: "variavel"; id: number; data: string; descricao: string; tipo: string; valor: number;
       categoria: string; forma: string; pago: boolean; obs: string; meta_id: number | null }
-  | { modo: "parcelado"; id: number; data: string; descricao: string; cartao: string; valor_total: number; parcelas: number };
+  | { modo: "parcelado"; id: number; data: string; descricao: string; cartao: string; valor_total: number; parcelas: number; categoria: string };
 
 type Props = {
   hoje: string;
@@ -126,6 +126,12 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes, meta
             <label className="rotulo">Parcelas</label>
             <input name="parcelas" type="number" min={1} max={48} className="campo" required
               value={parcelas} onChange={(e) => setParcelas(e.target.value)} />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="rotulo">Categoria</label>
+            <select name="categoria" className="campo" defaultValue={ed?.modo === "parcelado" ? ed.categoria : undefined}>
+              {categorias.map((c) => <option key={c}>{c}</option>)}
+            </select>
           </div>
           {t > 0 && n > 0 && (
             <p className="sm:col-span-3 text-sm text-gray-600">

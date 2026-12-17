@@ -61,9 +61,10 @@ export default async function Busca({ searchParams }: { searchParams: Promise<Fi
           <label className="rotulo">Até</label>
           <input name="ate" type="date" defaultValue={f.ate} className="campo" />
         </div>
-        <div className="flex gap-2 lg:col-span-2">
+        <div className="flex flex-wrap gap-2 lg:col-span-2">
           <button className="btn">Buscar</button>
           <Link href="/busca" className="btn-sec">Limpar</Link>
+          <a href={`/api/exportar?${qs}`} className="btn-sec" title="Baixa um arquivo Excel com o resultado desta busca">📥 Excel</a>
         </div>
       </form>
 

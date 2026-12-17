@@ -50,6 +50,7 @@ As tabelas são criadas automaticamente na primeira vez que o site abre, já com
 - **Lançamentos** — lançar (comum ou parcelado), lista do mês, fixos do mês (com "pago" mês a mês), marcar pago, ✏️ editar, excluir.
 - **Buscar** — procura por texto, tipo, categoria, forma/cartão e período, com totais; editar e excluir direto dos resultados.
 - **Fixos** — receitas e despesas que se repetem todo mês (salário, aluguel, internet...), com mês de início e fim.
+- **Orçamento** — limite mensal por categoria, barra de uso, comparação com o mês anterior; alerta no painel em 90% e 100%.
 - **Balanço** — os 12 meses do ano lado a lado, gráfico Entradas × Saídas e total gasto por cartão.
 - **Metas** — objetivos com valor, prazo e barra de progresso; "Guardar" cria um lançamento de Poupança ligado à meta.
 - **Patrimônio** — dinheiro guardado, investimentos, veículos e imóveis (mesmos campos da planilha).
@@ -61,6 +62,16 @@ Arraste de novo **todo o conteúdo** da pasta `gestao-site` em **Add file > Uplo
 e clique em **Commit changes**. Arquivos com o mesmo nome são substituídos; a Vercel publica sozinha.
 As tabelas novas do banco são criadas automaticamente — nada é apagado.
 
+## Instalar como app no celular
+- **Android (Chrome):** abra o site, toque em **📲 Instalar app** no topo (ou menu ⋮ > *Instalar app*).
+- **iPhone (Safari):** toque em **Compartilhar** > **Adicionar à Tela de Início**.
+O site ganha ícone próprio e abre em tela cheia. Nenhum dado financeiro fica guardado no aparelho.
+
+## Exportar para Excel
+- **Buscar:** o botão **📥 Excel** baixa o resultado da busca (com os filtros aplicados).
+- **Balanço:** **📥 Exportar AAAA para Excel** baixa o ano inteiro.
+O arquivo tem as abas *Resumo do ano*, *Lançamentos*, *Compras parceladas* e *Fixos*.
+
 ## Regras de cálculo (iguais à planilha)
 - **Entradas** = lançamentos do tipo Renda.
 - **Saídas** = Necessidades + Desejos + parcelas de cartão do mês.
@@ -69,6 +80,8 @@ As tabelas novas do banco são criadas automaticamente — nada é apagado.
   **dia de fechamento**: compra feita depois do fechamento entra na fatura do mês seguinte.
 - **Parcelado:** a parcela 1 cai na fatura da compra (com a mesma regra do fechamento), a 2 no mês
   seguinte, e assim por diante (passa de dezembro para o ano seguinte sem problema).
+- **Previsão do mês:** recebido, a receber, pago, a pagar (pelo campo Pago/Recebido), parcelas do cartão e saldo
+  previsto no fim do mês; no mês atual, projeção dos gastos variáveis no ritmo atual.
 - **Alertas do painel:** cartão com 80%+ do limite, fatura acima do limite, saídas maiores que as entradas,
   contas vencidas não pagas, entradas não recebidas, cartão fechando em até 3 dias, meta vencendo em até 60 dias.
 

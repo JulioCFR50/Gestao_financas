@@ -19,6 +19,9 @@ export default async function Balanco({ searchParams }: { searchParams: Promise<
         <h1 className="text-2xl font-bold flex-1 text-center">📅 Balanço anual {ano}</h1>
         <Link href={`/balanco?ano=${ano + 1}`} className="btn-sec">▶</Link>
       </div>
+      <div className="flex justify-end">
+        <a href={`/api/exportar?de=${ano}-01-01&ate=${ano}-12-31`} className="btn-sec text-sm">📥 Exportar {ano} para Excel</a>
+      </div>
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[["Entradas no ano", totE, "#16794c"], ["Saídas no ano", totS, "#b4282e"],

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
-  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, rendaConfigurada, resumo,
+  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, projecaoVariaveis,
+  rendaConfigurada, resumo,
 } from "@/lib/financas";
 
 type Alerta = { nivel: "perigo" | "atencao" | "info"; texto: string; link?: string };
@@ -35,8 +36,8 @@ function Kpi({ titulo, valor, cor, icone }: { titulo: string; valor: number; cor
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas] = await Promise.all([
-    dadosDoMes(ano, mes), rendaConfigurada(), metas(),
+  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites] = await Promise.all([
+    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(),
   ]);
   const r = resumo(todos, parc, cards, naFatura);
 
@@ -62,6 +63,15 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
     if (receitas.length) alertas.push({ nivel: "info", link: `/lancamentos?m=${mesTxt}`,
       texto: `${receitas.length} entrada(s) prevista(s) ainda não marcada(s) como recebida(s): ${receitas.map((l) => l.descricao).slice(0, 3).join(", ")}.` });
   }
+  for (const [cat, v] of r.porCategoria) {
+    const lim = limites.get(cat);
+    if (!lim) continue;
+    if (v > lim) alertas.push({ nivel: "perigo", link: `/orcamento?m=${mesTxt}`, texto: `Orçamento de ${cat} estourado: ${brl(v)} de ${brl(lim)} (passou ${brl(v - lim)}).` });
+    else if (v >= lim * 0.9) alertas.push({ nivel: "atencao", link: `/orcamento?m=${mesTxt}`, texto: `${cat}: ${((v / lim) * 100).toFixed(0)}% do orçamento usado (resta ${brl(lim - v)}).` });
+  }
+  const diasNoMesAtual = new Date(ano, mes, 0).getDate();
+  const projecao = ehMesAtual ? projecaoVariaveis(todos, diaHoje, diasNoMesAtual) : null;
+  const pv = r.previsao;
   if (ehMesAtual) {
     for (const c of cards) {
       if (!c.fechamento) continue;
@@ -105,6 +115,29 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         <Kpi titulo="Saídas do mês" valor={r.saidas} cor="linear-gradient(135deg,#e5484d,#b4282e)" icone="⬇️" />
         <Kpi titulo="Total investido" valor={r.investido} cor="linear-gradient(135deg,#4b86b4,#2f5f8a)" icone="🐷" />
         <Kpi titulo="Saldo do mês" valor={r.saldo} cor="linear-gradient(135deg,#3a3f4b,#1f232b)" icone="💲" />
+      </section>
+
+      <section className="card p-4">
+        <div className="flex flex-wrap justify-between items-baseline gap-2">
+          <h2 className="font-semibold">🔮 Previsão do mês</h2>
+          <span className="text-xs text-gray-500">baseada no que está marcado como pago / recebido</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mt-3 text-sm">
+          <div><div className="text-gray-500">Recebido</div><div className="font-semibold text-green-700">{brl(pv.recebido)}</div></div>
+          <div><div className="text-gray-500">A receber</div><div className="font-semibold">{brl(pv.aReceber)}</div></div>
+          <div><div className="text-gray-500">Pago</div><div className="font-semibold text-red-700">{brl(pv.pago)}</div></div>
+          <div><div className="text-gray-500">A pagar</div><div className="font-semibold">{brl(pv.aPagar)}</div></div>
+          <div><div className="text-gray-500">Parcelas do cartão</div><div className="font-semibold">{brl(pv.parcelas)}</div></div>
+          <div className="rounded-lg bg-gray-50 p-2 -m-2 md:m-0">
+            <div className="text-gray-500">Saldo previsto no fim</div>
+            <div className={`font-bold text-base ${pv.saldoPrevisto < 0 ? "text-red-600" : "text-green-700"}`}>{brl(pv.saldoPrevisto)}</div>
+          </div>
+        </div>
+        {projecao !== null && projecao > 0 && (
+          <p className="text-xs text-gray-600 mt-3">
+            📈 No ritmo atual, seus gastos variáveis (sem os fixos) devem fechar o mês em torno de <b>{brl(projecao)}</b>.
+          </p>
+        )}
       </section>
 
       <section className="grid lg:grid-cols-3 gap-3">
@@ -178,15 +211,26 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
 
       <section className="grid lg:grid-cols-2 gap-3">
         <div className="card p-4">
-          <h2 className="font-semibold">🏷️ Gastos por categoria</h2>
+          <div className="flex justify-between items-center">
+            <h2 className="font-semibold">🏷️ Gastos por categoria</h2>
+            <Link href={`/orcamento?m=${chaveMes(ano, mes)}`} className="text-sm text-[#147a3d]">orçamento →</Link>
+          </div>
           {r.porCategoria.length === 0 && <p className="text-sm text-gray-500 mt-2">Nenhum gasto neste mês.</p>}
           <ul className="mt-2 space-y-2">
-            {r.porCategoria.map(([cat, v]) => (
-              <li key={cat} className="text-sm">
-                <div className="flex justify-between"><span>{cat}</span><span>{brl(v)}</span></div>
-                <div className="h-1.5 bg-gray-100 rounded"><div className="h-full bg-[#147a3d] rounded" style={{ width: `${(v / r.porCategoria[0][1]) * 100}%` }} /></div>
-              </li>
-            ))}
+            {r.porCategoria.map(([cat, v]) => {
+              const lim = limites.get(cat);
+              const pct = lim ? (v / lim) * 100 : (v / r.porCategoria[0][1]) * 100;
+              const cor = !lim ? "#147a3d" : pct >= 100 ? "#dc2626" : pct >= 90 ? "#f59e0b" : "#16a34a";
+              return (
+                <li key={cat} className="text-sm">
+                  <div className="flex justify-between">
+                    <span>{cat}</span>
+                    <span>{brl(v)}{lim ? <span className="text-gray-400"> / {brl(lim)}</span> : null}</span>
+                  </div>
+                  <div className="h-1.5 bg-gray-100 rounded"><div className="h-full rounded" style={{ width: `${Math.min(100, pct)}%`, background: cor }} /></div>
+                </li>
+              );
+            })}
           </ul>
         </div>
         <div className="card p-4">

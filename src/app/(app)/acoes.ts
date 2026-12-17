@@ -21,7 +21,7 @@ export async function lancar(form: FormData) {
     const modo = String(form.get("modo") ?? "variavel");
     const r = await gravarLancamento(
       modo === "parcelado"
-        ? { id, modo, data, descricao: form.get("descricao"), cartao: form.get("cartao"),
+        ? { id, modo, data, descricao: form.get("descricao"), cartao: form.get("cartao"), categoria: form.get("categoria"),
             valorTotal: num(form.get("valorTotal")), parcelas: form.get("parcelas") }
         : { id, modo, data, descricao: form.get("descricao"), tipo: form.get("tipo"), valor: num(form.get("valor")),
             categoria: form.get("categoria"), forma: form.get("forma"), pago: form.get("pago") === "on",
@@ -194,4 +194,25 @@ export async function excluirPatrimonio(form: FormData) {
   await exigirLogin();
   await q(`DELETE FROM patrimonio WHERE id=$1`, [Number(form.get("id"))]);
   revalidatePath("/patrimonio");
+}
+
+// ======================= Melhoria 3 =======================
+
+/** Salva os limites de todas as categorias de uma vez (campo vazio ou zero = sem limite). */
+export async function salvarOrcamentos(form: FormData) {
+  await exigirLogin();
+  for (const [k, v] of form.entries()) {
+    if (!k.startsWith("lim::")) continue;
+    const categoria = k.slice(5);
+    const limite = num(v);
+    if (limite > 0) {
+      await q(`INSERT INTO orcamentos (categoria, limite) VALUES ($1,$2)
+               ON CONFLICT (categoria) DO UPDATE SET limite = EXCLUDED.limite`, [categoria, limite]);
+    } else {
+      await q(`DELETE FROM orcamentos WHERE categoria = $1`, [categoria]);
+    }
+  }
+  revalidatePath("/orcamento");
+  revalidatePath("/");
+  redirect(`/orcamento?m=${String(form.get("m") ?? "")}&ok=1`);
 }
