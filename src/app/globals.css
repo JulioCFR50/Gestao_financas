@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+:root { color-scheme: light; }
+body { background: #eef0f5; color: #1d2430; }
+.card { background: #fff; border-radius: 16px; box-shadow: 0 1px 3px rgba(16,24,40,.08); }
+.campo { width: 100%; border: 1px solid #d6dae3; border-radius: 10px; padding: .6rem .75rem; background: #fff; font-size: 15px; }
+.campo:focus { outline: 2px solid #147a3d55; border-color: #147a3d; }
+.btn { background: #147a3d; color: #fff; border-radius: 10px; padding: .65rem 1rem; font-weight: 600; }
+.btn:hover { background: #0e5a2c; }
+.btn-sec { background: #fff; border: 1px solid #d6dae3; border-radius: 10px; padding: .5rem .9rem; }
+.rotulo { font-size: 13px; color: #6b7280; display: block; margin-bottom: 4px; }

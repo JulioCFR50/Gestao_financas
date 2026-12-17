@@ -1,0 +1,40 @@
+import Link from "next/link";
+import { exigirLogin, encerrarSessao } from "@/lib/auth";
+import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
+
+async function sair() {
+  "use server";
+  await encerrarSessao();
+  redirect("/login");
+}
+
+const MENU = [
+  { href: "/", txt: "📊 Painel" },
+  { href: "/lancamentos", txt: "🧾 Lançamentos" },
+  { href: "/cartoes", txt: "💳 Cartões" },
+  { href: "/categorias", txt: "🏷️ Categorias" },
+];
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  await exigirLogin();
+  return (
+    <div className="min-h-screen">
+      <header className="bg-[#141a24] text-white">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <span className="font-bold text-lg">📈 Gestão Julio Cesar</span>
+          <nav className="flex flex-wrap gap-1 text-sm">
+            {MENU.map((m) => (
+              <Link key={m.href} href={m.href} className="px-3 py-1.5 rounded-lg hover:bg-white/10">{m.txt}</Link>
+            ))}
+          </nav>
+          <form action={sair} className="ml-auto">
+            <button className="text-sm text-white/70 hover:text-white">Sair</button>
+          </form>
+        </div>
+      </header>
+      <main className="max-w-6xl mx-auto p-4">{children}</main>
+    </div>
+  );
+}

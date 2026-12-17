@@ -1,0 +1,145 @@
+import Link from "next/link";
+import {
+  brl, cartoes, chaveMes, codigoCartao, lancamentosDoMes, lerMes, MESES, mesVizinho,
+  parcelasDoMes, rendaConfigurada, resumo,
+} from "@/lib/financas";
+
+export const dynamic = "force-dynamic";
+
+function Kpi({ titulo, valor, cor, icone }: { titulo: string; valor: number; cor: string; icone: string }) {
+  return (
+    <div className="rounded-2xl p-3 sm:p-4 text-white shadow min-w-0" style={{ background: cor }}>
+      <div className="text-sm opacity-90">{icone} {titulo}</div>
+      <div className="text-lg sm:text-2xl font-bold mt-1 font-mono truncate">{brl(valor)}</div>
+    </div>
+  );
+}
+
+export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+  const { m } = await searchParams;
+  const { ano, mes } = lerMes(m);
+  const [cards, lanc, parc, renda] = await Promise.all([
+    cartoes(), lancamentosDoMes(ano, mes), parcelasDoMes(ano, mes), rendaConfigurada(),
+  ]);
+  const r = resumo(lanc, parc, cards);
+  const maxDia = Math.max(1, ...r.porDia);
+  const diasNoMes = new Date(ano, mes, 0).getDate();
+  const termo = Math.min(100, r.termometro);
+  const corTermo = r.termometro <= 70 ? "#16a34a" : r.termometro <= 100 ? "#f59e0b" : "#dc2626";
+  const status = r.entradas === 0 ? "Lance suas entradas do mês" : r.termometro <= 70 ? "No azul 💚" : r.termometro <= 100 ? "Atenção ⚠️" : "No vermelho 🔴";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <Link href={`/?m=${mesVizinho(ano, mes, -1)}`} className="btn-sec">◀</Link>
+        <h1 className="text-2xl font-bold flex-1 text-center">{MESES[mes - 1]} {ano}</h1>
+        <Link href={`/?m=${mesVizinho(ano, mes, 1)}`} className="btn-sec">▶</Link>
+      </div>
+
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Kpi titulo="Entradas do mês" valor={r.entradas} cor="linear-gradient(135deg,#22a06b,#16794c)" icone="⬆️" />
+        <Kpi titulo="Saídas do mês" valor={r.saidas} cor="linear-gradient(135deg,#e5484d,#b4282e)" icone="⬇️" />
+        <Kpi titulo="Total investido" valor={r.investido} cor="linear-gradient(135deg,#4b86b4,#2f5f8a)" icone="🐷" />
+        <Kpi titulo="Saldo do mês" valor={r.saldo} cor="linear-gradient(135deg,#3a3f4b,#1f232b)" icone="💲" />
+      </section>
+
+      <section className="grid lg:grid-cols-3 gap-3">
+        <div className="card p-4">
+          <h2 className="font-semibold">🌡️ Termômetro financeiro</h2>
+          <p className="text-xs text-gray-500">% das entradas que já saiu</p>
+          <div className="mt-4 h-4 rounded-full bg-gray-200 overflow-hidden">
+            <div className="h-full rounded-full" style={{ width: `${termo}%`, background: corTermo }} />
+          </div>
+          <div className="flex justify-between mt-2 text-sm">
+            <span className="font-bold" style={{ color: corTermo }}>{r.termometro.toFixed(1)}%</span>
+            <span>{status}</span>
+          </div>
+          <dl className="mt-4 text-sm space-y-1">
+            <div className="flex justify-between"><dt>Necessidades</dt><dd>{brl(r.necessidades)}</dd></div>
+            <div className="flex justify-between"><dt>Desejos</dt><dd>{brl(r.desejos)}</dd></div>
+            <div className="flex justify-between"><dt>Parcelas no cartão</dt><dd>{brl(r.totalParcelas)}</dd></div>
+            <div className="flex justify-between text-gray-500"><dt>Renda configurada</dt><dd>{brl(renda)}</dd></div>
+          </dl>
+        </div>
+
+        <div className="card p-4 lg:col-span-2 min-w-0 overflow-hidden">
+          <h2 className="font-semibold">📅 Gastos diários</h2>
+          <div className="mt-4 flex items-end gap-[3px] h-40">
+            {r.porDia.slice(0, diasNoMes).map((v, i) => (
+              <div key={i} className="flex-1 flex flex-col items-center justify-end h-full" title={`Dia ${i + 1}: ${brl(v)}`}>
+                <div className="w-full rounded-t bg-[#3048b8]" style={{ height: `${(v / maxDia) * 100}%`, minHeight: v > 0 ? 3 : 0 }} />
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-[3px] text-[9px] text-gray-500 mt-1">
+            {Array.from({ length: diasNoMes }, (_, i) => (
+              <span key={i} className="flex-1 text-center min-w-0">
+                <span className={(i + 1) % 5 === 0 || i === 0 ? "" : "hidden sm:inline"}>{i + 1}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="font-semibold mb-2">💳 Cartões</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {r.faturas.map((c) => (
+            <div key={c.numero} className="rounded-2xl p-4 text-white shadow-lg relative overflow-hidden" style={{ background: c.cor }}>
+              <div className="flex justify-between items-start">
+                <div>
+                  <div className="text-xl">{c.banco || codigoCartao(c.numero)}</div>
+                  <div className="text-xs opacity-80">{codigoCartao(c.numero)}{c.fechamento ? ` · fecha dia ${c.fechamento}` : ""}</div>
+                </div>
+                <div className="flex">
+                  <span className="w-7 h-7 rounded-full bg-[#eb001b]" />
+                  <span className="w-7 h-7 rounded-full bg-[#f79e1b] -ml-3 opacity-90" />
+                </div>
+              </div>
+              <div className="mt-4 text-xs opacity-85">Fatura total</div>
+              <div className="text-2xl font-bold">{brl(c.fatura)}</div>
+              {c.limite > 0 && (
+                <>
+                  <div className="mt-3 h-2 rounded-full bg-white/25 overflow-hidden">
+                    <div className="h-full bg-white" style={{ width: `${c.usoPct}%` }} />
+                  </div>
+                  <div className="text-xs mt-1 opacity-85">{c.usoPct.toFixed(0)}% de {brl(c.limite)} usado</div>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="grid lg:grid-cols-2 gap-3">
+        <div className="card p-4">
+          <h2 className="font-semibold">🏷️ Gastos por categoria</h2>
+          {r.porCategoria.length === 0 && <p className="text-sm text-gray-500 mt-2">Nenhum gasto neste mês.</p>}
+          <ul className="mt-2 space-y-2">
+            {r.porCategoria.map(([cat, v]) => (
+              <li key={cat} className="text-sm">
+                <div className="flex justify-between"><span>{cat}</span><span>{brl(v)}</span></div>
+                <div className="h-1.5 bg-gray-100 rounded"><div className="h-full bg-[#147a3d] rounded" style={{ width: `${(v / r.porCategoria[0][1]) * 100}%` }} /></div>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="card p-4">
+          <div className="flex justify-between items-center">
+            <h2 className="font-semibold">🧾 Últimos lançamentos</h2>
+            <Link href={`/lancamentos?m=${chaveMes(ano, mes)}`} className="text-sm text-[#147a3d]">ver todos / lançar →</Link>
+          </div>
+          <ul className="mt-2 divide-y">
+            {lanc.slice(0, 8).map((l) => (
+              <li key={l.id} className="py-2 flex justify-between text-sm">
+                <span>{l.data.slice(8, 10)}/{l.data.slice(5, 7)} · {l.descricao}<span className="text-gray-400"> · {l.tipo}</span></span>
+                <span className={l.tipo === "Renda" ? "text-green-700" : ""}>{l.tipo === "Renda" ? "+" : "-"}{brl(l.valor)}</span>
+              </li>
+            ))}
+            {lanc.length === 0 && <li className="py-2 text-sm text-gray-500">Nenhum lançamento neste mês.</li>}
+          </ul>
+        </div>
+      </section>
+    </div>
+  );
+}

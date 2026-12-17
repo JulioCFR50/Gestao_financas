@@ -1,0 +1,138 @@
+import { neon } from "@neondatabase/serverless";
+import { Pool } from "pg";
+
+type Exec = { query: (text: string, params?: unknown[]) => Promise<any[]> };
+let _sql: Exec | null = null;
+
+/** Na Vercel usa o driver HTTP da Neon; em banco local (localhost) usa o driver pg comum. */
+export function sql(): Exec {
+  if (!_sql) {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error("DATABASE_URL não configurada. Adicione a Neon em Vercel > Storage.");
+    if (/@(localhost|127\.0\.0\.1)[:/]/.test(url)) {
+      const pool = new Pool({ connectionString: url });
+      _sql = { query: async (t, p) => (await pool.query(t, p as any[])).rows };
+    } else {
+      const n = neon(url);
+      _sql = { query: (t, p) => n.query(t, p as any[]) as Promise<any[]> };
+    }
+  }
+  return _sql;
+}
+
+export type Row = Record<string, any>;
+
+/** Executa uma consulta com parâmetros $1, $2... e devolve as linhas. */
+export async function q<T = Row>(text: string, params: unknown[] = []): Promise<T[]> {
+  await garantirEsquema();
+  return (await sql().query(text, params)) as T[];
+}
+
+// ---------- Criação automática das tabelas (na primeira vez) ----------
+
+let pronto: Promise<void> | null = null;
+
+export function garantirEsquema() {
+  if (!pronto) pronto = criar().catch((e) => { pronto = null; throw e; });
+  return pronto;
+}
+
+const CATEGORIAS: [string, string][] = [
+  ["🛒 Mercado", "Alimentos, bebidas, itens de limpeza da casa comprados no mercado."],
+  ["⚠️ Necessidades", "Farmácia, higiene pessoal e itens da casa."],
+  ["📱 Eletrônicos", "Computador, celular, notebook, conserto de eletrônicos."],
+  ["🐶 Pet", "Ração, brinquedos, veterinário, vacinas, pet shop."],
+  ["👚 Roupas", "Roupas, sapatos e vestimentas."],
+  ["💅 Beleza", "Maquiagem, manicure, salão, cremes."],
+  ["🎁 Presente", "Presentes para amigos, familiares e namorados."],
+  ["💊 Saúde", "Suplementos, academia, consultas médicas."],
+  ["🤷 Outros", "Gastos eventuais não planejados."],
+  ["🧠 Desenvolvimento", "Cursos, livros, planners."],
+  ["🚗 Transporte", "Transporte e gasolina."],
+  ["🍽️ Comida fora", "Restaurantes e delivery."],
+  ["🏖️ Lazer", "Festas, cinema, teatro, viagens."],
+  ["🏠 Moradia", "Aluguel, internet, água, luz, condomínio."],
+  ["🧾 Contas", "IPVA, IPTU, DARFs."],
+  ["📈 Investimento", "Poupança, investimentos, aposentadoria."],
+  ["🎓 Educação", "Faculdade, escola."],
+  ["🤝 Divida", "Empréstimos, financiamentos, renegociações."],
+  ["💼 Negócio", "Projetos pessoais, empresa."],
+  ["💸 Receita", "Salário, renda extra e outras receitas."],
+  ["🧾 Fatura do Cartão", "Pagamento mensal da fatura do cartão."],
+  ["🔁 Transferência", "PIX, TED, DOC enviados."],
+  ["🚖 Uber/99", "Transporte por aplicativo."],
+  ["🍔 iFood", "Pedidos pelo iFood."],
+  ["🎬 Assinaturas", "Netflix, Spotify, Prime e similares."],
+  ["🤲 Dízimo/Doações", "Ofertas, dízimos e doações."],
+  ["🚖 Veiculo", "Manutenção do carro."],
+  ["🛋️ Casa/Mobília", "Móveis, eletrodomésticos e utensílios."],
+];
+
+// numero, banco, limite, fechamento, cor (iguais à aba Cartões da planilha)
+const CARTOES: [number, string, number, number | null, string][] = [
+  [1, "", 0, null, "#9327F0"],
+  [2, "Hiper Card", 3300, 25, "#F0262A"],
+  [3, "Porto Seguro", 3684.77, 23, "#222222"],
+  [4, "", 0, null, "#696969"],
+  [5, "Cred Card", 5415, 15, "#2044F7"],
+  [6, "Luiza Ouro", 4640, 22, "#0B7831"],
+];
+
+async function criar() {
+  const s = sql();
+  await s.query(`CREATE TABLE IF NOT EXISTS cartoes (
+    numero INT PRIMARY KEY,
+    banco TEXT NOT NULL DEFAULT '',
+    limite NUMERIC(12,2) NOT NULL DEFAULT 0,
+    fechamento INT,
+    cor TEXT NOT NULL DEFAULT '#444444'
+  )`);
+  await s.query(`CREATE TABLE IF NOT EXISTS categorias (
+    id SERIAL PRIMARY KEY,
+    nome TEXT UNIQUE NOT NULL,
+    descricao TEXT NOT NULL DEFAULT ''
+  )`);
+  await s.query(`CREATE TABLE IF NOT EXISTS lancamentos (
+    id SERIAL PRIMARY KEY,
+    data DATE NOT NULL,
+    descricao TEXT NOT NULL,
+    tipo TEXT NOT NULL CHECK (tipo IN ('Renda','Necessidades','Desejos','Poupança')),
+    valor NUMERIC(12,2) NOT NULL CHECK (valor > 0),
+    categoria TEXT NOT NULL DEFAULT '',
+    forma TEXT NOT NULL DEFAULT '',
+    pago BOOLEAN NOT NULL DEFAULT TRUE,
+    obs TEXT NOT NULL DEFAULT '',
+    origem TEXT NOT NULL DEFAULT 'site',
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await s.query(`CREATE INDEX IF NOT EXISTS lancamentos_data_idx ON lancamentos (data)`);
+  await s.query(`CREATE TABLE IF NOT EXISTS parcelados (
+    id SERIAL PRIMARY KEY,
+    data DATE NOT NULL,
+    descricao TEXT NOT NULL,
+    cartao INT NOT NULL REFERENCES cartoes(numero),
+    valor_total NUMERIC(12,2) NOT NULL CHECK (valor_total > 0),
+    parcelas INT NOT NULL CHECK (parcelas BETWEEN 1 AND 48),
+    origem TEXT NOT NULL DEFAULT 'site',
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await s.query(`CREATE TABLE IF NOT EXISTS config (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+  )`);
+
+  const [{ n: nc }] = (await s.query(`SELECT count(*)::int AS n FROM cartoes`)) as { n: number }[];
+  if (nc === 0) {
+    for (const [numero, banco, limite, fech, cor] of CARTOES) {
+      await s.query(`INSERT INTO cartoes (numero, banco, limite, fechamento, cor) VALUES ($1,$2,$3,$4,$5)
+                     ON CONFLICT (numero) DO NOTHING`, [numero, banco, limite, fech, cor]);
+    }
+  }
+  const [{ n: ncat }] = (await s.query(`SELECT count(*)::int AS n FROM categorias`)) as { n: number }[];
+  if (ncat === 0) {
+    for (const [nome, desc] of CATEGORIAS) {
+      await s.query(`INSERT INTO categorias (nome, descricao) VALUES ($1,$2) ON CONFLICT (nome) DO NOTHING`, [nome, desc]);
+    }
+  }
+  await s.query(`INSERT INTO config (chave, valor) VALUES ('renda_mensal', '2000') ON CONFLICT (chave) DO NOTHING`);
+}

@@ -1,0 +1,72 @@
+# 📈 Gestão Julio Cesar
+
+Site pessoal de gestão financeira: painel do mês, lançamentos, compras parceladas,
+cartões e categorias. Recebe também os lançamentos do app Android "Gestão JC".
+
+**Tecnologia:** Next.js (React + TypeScript) · Tailwind CSS · PostgreSQL (Neon) · Vercel
+
+---
+
+## Como publicar (sem instalar nada no computador)
+
+### 1. Subir o código para o GitHub
+1. Descompacte o `.zip`.
+2. Abra o repositório no GitHub e clique em **Add file > Upload files**.
+3. Arraste **o conteúdo** da pasta `gestao-site` (as pastas `src`, os arquivos `package.json`, etc.)
+   para a área de upload. Não arraste a pasta `gestao-site` em si.
+4. Clique em **Commit changes**.
+
+### 2. Criar o projeto na Vercel
+1. Entre em https://vercel.com com **Continue with GitHub**.
+2. **Add New… > Project**, escolha o repositório e clique em **Import**.
+3. Antes do Deploy, abra **Environment Variables** e crie:
+
+| Nome | Valor |
+|---|---|
+| `APP_PASSWORD` | a senha que você vai usar para entrar no site |
+| `AUTH_SECRET` | uma frase longa e aleatória (32+ caracteres) |
+| `APP_TOKEN` | a senha que o app Android vai enviar |
+
+4. Clique em **Deploy**. Na primeira vez ele pode reclamar do banco; isso se resolve no passo 3.
+
+### 3. Criar o banco (Neon)
+1. No projeto da Vercel, abra a aba **Storage > Create Database > Neon** (Postgres) e conecte ao projeto.
+2. A Vercel cria sozinha a variável **`DATABASE_URL`**.
+3. Vá em **Deployments**, clique nos `⋯` do último deploy > **Redeploy**.
+
+As tabelas são criadas automaticamente na primeira vez que o site abre, já com as
+28 categorias e os 6 cartões (bancos, limites e dias de fechamento) da planilha.
+
+### 4. Usar
+- Abra o endereço do site (ex.: `https://gestao-julio.vercel.app`) e entre com a `APP_PASSWORD`.
+- **App Android:** em ⋮ > Configurações, coloque
+  - URL: `https://SEU-SITE.vercel.app/api/app`
+  - Senha: o valor de `APP_TOKEN`
+
+---
+
+## Telas
+- **Painel** — Entradas, Saídas, Investido, Saldo, termômetro, gastos diários, faturas dos 6 cartões, gastos por categoria.
+- **Lançamentos** — lançar (comum ou parcelado), lista do mês, marcar pago, excluir.
+- **Cartões** — banco, limite, dia de fechamento, cor e renda mensal.
+- **Categorias** — adicionar e remover.
+
+## Regras de cálculo (iguais à planilha)
+- **Entradas** = lançamentos do tipo Renda.
+- **Saídas** = Necessidades + Desejos + parcelas de cartão do mês.
+- **Investido** = Poupança. **Saldo** = Entradas − Saídas − Investido.
+- **Fatura do cartão** = compras à vista nesse cartão + parcelas do mês nesse cartão.
+- **Parcelado:** a parcela 1 cai no mês da compra, a 2 no mês seguinte, e assim por diante
+  (passa de dezembro para o ano seguinte sem problema).
+
+## API do app (`/api/app`)
+- `GET /api/app?acao=opcoes&token=APP_TOKEN` → categorias, cartões, formas de pagamento.
+- `POST /api/app` com JSON `{ "token", "acao": "lancar", "modo": "variavel" | "parcelado", ... }`.
+- `POST /api/app` com `{ "token", "acao": "desfazer" }` → apaga o último envio feito pelo app.
+
+## Rodar no computador (opcional, para quem programa)
+```bash
+npm install
+cp .env.example .env.local   # preencha DATABASE_URL e as senhas
+npm run dev                  # http://localhost:3000
+```
