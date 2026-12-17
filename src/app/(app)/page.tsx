@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import Dica from "@/components/Dica";
+import { alternarGuia } from "./guia-acoes";
 import {
-  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, projecaoVariaveis,
+  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, progressoGuia, projecaoVariaveis,
   rendaConfigurada, resumo,
 } from "@/lib/financas";
 
@@ -24,10 +27,10 @@ function periodoFatura(ano: number, mes: number, fech: number) {
 
 export const dynamic = "force-dynamic";
 
-function Kpi({ titulo, valor, cor, icone }: { titulo: string; valor: number; cor: string; icone: string }) {
+function Kpi({ titulo, valor, cor, icone, dica }: { titulo: string; valor: number; cor: string; icone: string; dica: React.ReactNode }) {
   return (
     <div className="rounded-2xl p-3 sm:p-4 text-white shadow min-w-0" style={{ background: cor }}>
-      <div className="text-sm opacity-90">{icone} {titulo}</div>
+      <div className="text-sm opacity-90 flex items-center gap-1.5">{icone} {titulo} <span className="text-gray-800"><Dica>{dica}</Dica></span></div>
       <div className="text-lg sm:text-2xl font-bold mt-1 font-mono truncate">{brl(valor)}</div>
     </div>
   );
@@ -36,9 +39,11 @@ function Kpi({ titulo, valor, cor, icone }: { titulo: string; valor: number; cor
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites] = await Promise.all([
-    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(),
+  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar] = await Promise.all([
+    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(),
   ]);
+  const guiaOculto = jar.get("guia")?.value === "oculto";
+  const feitos = passos.filter((p) => p.feito).length;
   const r = resumo(todos, parc, cards, naFatura);
 
   // ---------- Alertas ----------
@@ -93,13 +98,39 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Link href={`/?m=${mesVizinho(ano, mes, -1)}`} className="btn-sec">◀</Link>
-        <h1 className="text-2xl font-bold flex-1 text-center">{MESES[mes - 1]} {ano}</h1>
-        <Link href={`/?m=${mesVizinho(ano, mes, 1)}`} className="btn-sec">▶</Link>
+        <Link href={`/?m=${mesVizinho(ano, mes, -1)}`} className="btn-sec" title="Mês anterior">◀</Link>
+        <h1 className="text-2xl font-bold flex-1 text-center">
+          {MESES[mes - 1]} {ano}{" "}
+          <Dica>Este é o resumo de um mês. Use ◀ e ▶ para ver outros meses: tudo aqui embaixo muda junto. O mês dos cartões é o mês da FATURA (o que você paga neste mês). <Link href="/ajuda#painel">Entenda o painel</Link></Dica>
+        </h1>
+        <Link href={`/?m=${mesVizinho(ano, mes, 1)}`} className="btn-sec" title="Próximo mês">▶</Link>
       </div>
+
+      {!guiaOculto && feitos < passos.length && (
+        <section className="card p-4 border border-[#b9dfc8]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">🚀 Primeiros passos <span className="text-sm font-normal text-gray-500">— {feitos} de {passos.length} feitos</span></h2>
+              <p className="text-xs text-gray-500">Cada passo some sozinho quando você conclui. Dúvidas? Veja o <Link href="/ajuda" className="underline text-[#147a3d]">guia completo</Link>.</p>
+            </div>
+            <form action={alternarGuia}><input type="hidden" name="acao" value="ocultar" /><input type="hidden" name="voltar" value={`/?m=${mesTxt}`} />
+              <button className="text-xs text-gray-500 underline">esconder</button></form>
+          </div>
+          <div className="mt-2 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-[#147a3d]" style={{ width: `${(feitos / passos.length) * 100}%` }} /></div>
+          <ol className="mt-3 grid sm:grid-cols-2 gap-2">
+            {passos.map((p, i) => (
+              <li key={p.chave} className={`rounded-xl border p-3 text-sm ${p.feito ? "bg-gray-50 text-gray-400" : "bg-white"}`}>
+                <div className="font-medium">{p.feito ? "✅" : `${i + 1}.`} {p.feito ? <s>{p.titulo}</s> : <Link href={p.link} className="text-[#147a3d] underline">{p.titulo}</Link>}</div>
+                {!p.feito && <p className="text-xs text-gray-600 mt-0.5">{p.texto}</p>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       {alertas.length > 0 && (
         <section className="space-y-2">
+          <div className="text-xs text-gray-500 flex items-center gap-1.5">Avisos do mês <Dica>O site avisa sozinho: 🔴 problema (limite do cartão ou orçamento estourado, saldo negativo), ⚠️ atenção (conta vencida sem "pago", 90% do orçamento, meta perto do prazo) e ℹ️ informação (cartão fechando nos próximos dias, salário previsto ainda não marcado como recebido). Clique em "ver" para ir direto ao lugar.</Dica></div>
           {alertas.map((a, i) => (
             <div key={i} className={`border rounded-xl px-4 py-2 text-sm flex items-center gap-2 ${CORES_ALERTA[a.nivel]}`}>
               <span>{a.nivel === "perigo" ? "🔴" : a.nivel === "atencao" ? "⚠️" : "ℹ️"}</span>
@@ -111,15 +142,19 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
       )}
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi titulo="Entradas do mês" valor={r.entradas} cor="linear-gradient(135deg,#22a06b,#16794c)" icone="⬆️" />
-        <Kpi titulo="Saídas do mês" valor={r.saidas} cor="linear-gradient(135deg,#e5484d,#b4282e)" icone="⬇️" />
-        <Kpi titulo="Total investido" valor={r.investido} cor="linear-gradient(135deg,#4b86b4,#2f5f8a)" icone="🐷" />
-        <Kpi titulo="Saldo do mês" valor={r.saldo} cor="linear-gradient(135deg,#3a3f4b,#1f232b)" icone="💲" />
+        <Kpi titulo="Entradas do mês" valor={r.entradas} cor="linear-gradient(135deg,#22a06b,#16794c)" icone="⬆️"
+          dica={<>Tudo do tipo <b>Renda</b> neste mês: salário, adiantamento, Pix recebido, crédito do Flash… Inclui os fixos de renda, recebidos ou não.</>} />
+        <Kpi titulo="Saídas do mês" valor={r.saidas} cor="linear-gradient(135deg,#e5484d,#b4282e)" icone="⬇️"
+          dica={<><b>Necessidades + Desejos</b> do mês (Pix, débito, dinheiro, compras à vista no cartão e fixos) <b>+ as parcelas do cartão</b> que caem neste mês. Poupança não entra aqui.</>} />
+        <Kpi titulo="Total investido" valor={r.investido} cor="linear-gradient(135deg,#4b86b4,#2f5f8a)" icone="🐷"
+          dica={<>Lançamentos do tipo <b>Poupança</b> no mês (guardado, aplicado, depósito em meta). É dinheiro que saiu da conta mas continua seu.</>} />
+        <Kpi titulo="Saldo do mês" valor={r.saldo} cor="linear-gradient(135deg,#3a3f4b,#1f232b)" icone="💲"
+          dica={<><b>Entradas − Saídas − Investido.</b> Positivo: sobrou dinheiro no mês. Negativo: gastou mais do que entrou.</>} />
       </section>
 
       <section className="card p-4">
         <div className="flex flex-wrap justify-between items-baseline gap-2">
-          <h2 className="font-semibold">🔮 Previsão do mês</h2>
+          <h2 className="font-semibold flex items-center gap-1.5">🔮 Previsão do mês <Dica>Mostra como o mês vai terminar. <b>Recebido / Pago</b> = o que está marcado como pago. <b>A receber / A pagar</b> = o que ainda falta (fixos e lançamentos sem "pago"). <b>Saldo previsto</b> = recebido + a receber − pago − a pagar − parcelas do cartão. Marque o "pago" em Lançamentos para a previsão ficar certa.</Dica></h2>
           <span className="text-xs text-gray-500">baseada no que está marcado como pago / recebido</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mt-3 text-sm">
@@ -142,7 +177,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
 
       <section className="grid lg:grid-cols-3 gap-3">
         <div className="card p-4">
-          <h2 className="font-semibold">🌡️ Termômetro financeiro</h2>
+          <h2 className="font-semibold flex items-center gap-1.5">🌡️ Termômetro financeiro <Dica>Quanto das suas entradas já foi gasto. Até 70% 💚 tranquilo; de 70% a 100% ⚠️ atenção; acima de 100% 🔴 gastou mais do que entrou. "Renda configurada" é o valor de referência que você define em Cartões.</Dica></h2>
           <p className="text-xs text-gray-500">% das entradas que já saiu</p>
           <div className="mt-4 h-4 rounded-full bg-gray-200 overflow-hidden">
             <div className="h-full rounded-full" style={{ width: `${termo}%`, background: corTermo }} />
@@ -160,7 +195,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         </div>
 
         <div className="card p-4 lg:col-span-2 min-w-0 overflow-hidden">
-          <h2 className="font-semibold">📅 Gastos diários</h2>
+          <h2 className="font-semibold flex items-center gap-1.5">📅 Gastos diários <Dica direita>Cada barra é um dia do mês: a altura é quanto você gastou naquele dia (à vista, Pix, débito e compras no cartão pela data da compra). Passe o dedo/mouse na barra para ver o valor.</Dica></h2>
           <div className="mt-4 flex items-end gap-[3px] h-40">
             {r.porDia.slice(0, diasNoMes).map((v, i) => (
               <div key={i} className="flex-1 flex flex-col items-center justify-end h-full" title={`Dia ${i + 1}: ${brl(v)}`}>
@@ -179,7 +214,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
       </section>
 
       <section>
-        <h2 className="font-semibold mb-2">💳 Cartões</h2>
+        <h2 className="font-semibold mb-2 flex items-center gap-1.5">💳 Cartões <Dica>Valor de cada <b>fatura que você paga neste mês</b>: compras do período mostrado no cartão (do dia seguinte ao fechamento anterior até o fechamento) + as parcelas que caem nela. A barra branca é quanto do limite essa fatura usa. Se o valor não bater com o banco, confira o dia de fechamento em Cartões ou importe a fatura.</Dica></h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {r.faturas.map((c) => (
             <div key={c.numero} className="rounded-2xl p-4 text-white shadow-lg relative overflow-hidden" style={{ background: c.cor }}>
@@ -212,7 +247,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
       <section className="grid lg:grid-cols-2 gap-3">
         <div className="card p-4">
           <div className="flex justify-between items-center">
-            <h2 className="font-semibold">🏷️ Gastos por categoria</h2>
+            <h2 className="font-semibold flex items-center gap-1.5">🏷️ Gastos por categoria <Dica>Onde o dinheiro foi neste mês, do maior para o menor (inclui as parcelas do cartão). Com limite definido em Orçamento, a barra fica 🟢 até 90%, 🟡 de 90% a 100% e 🔴 quando estoura.</Dica></h2>
             <Link href={`/orcamento?m=${chaveMes(ano, mes)}`} className="text-sm text-[#147a3d]">orçamento →</Link>
           </div>
           {r.porCategoria.length === 0 && <p className="text-sm text-gray-500 mt-2">Nenhum gasto neste mês.</p>}
@@ -235,7 +270,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         </div>
         <div className="card p-4">
           <div className="flex justify-between items-center">
-            <h2 className="font-semibold">🧾 Últimos lançamentos</h2>
+            <h2 className="font-semibold flex items-center gap-1.5">🧾 Últimos lançamentos <Dica direita>Os 8 lançamentos mais recentes do mês (sem os fixos). Para lançar, editar, excluir ou marcar como pago, vá em "ver todos / lançar".</Dica></h2>
             <Link href={`/lancamentos?m=${chaveMes(ano, mes)}`} className="text-sm text-[#147a3d]">ver todos / lançar →</Link>
           </div>
           <ul className="mt-2 divide-y">
@@ -249,6 +284,11 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           </ul>
         </div>
       </section>
+
+      {guiaOculto && feitos < passos.length && (
+        <form action={alternarGuia} className="text-center"><input type="hidden" name="acao" value="mostrar" />
+          <button className="text-xs text-gray-500 underline">mostrar os primeiros passos ({feitos} de {passos.length})</button></form>
+      )}
     </div>
   );
 }

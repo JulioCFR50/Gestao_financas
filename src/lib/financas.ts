@@ -498,3 +498,35 @@ export async function orcamentos(): Promise<Map<string, number>> {
   const r = await q<{ categoria: string; limite: number }>(`SELECT categoria, limite::float AS limite FROM orcamentos`);
   return new Map(r.map((x) => [x.categoria, x.limite]));
 }
+
+
+// ---------- Guia de primeiros passos ----------
+export type PassoGuia = { chave: string; titulo: string; texto: string; link: string; feito: boolean };
+
+/** O que já foi configurado no site, para o checklist do painel. */
+export async function progressoGuia(): Promise<PassoGuia[]> {
+  const [r] = await q<Record<string, boolean>>(`SELECT
+      EXISTS (SELECT 1 FROM cartoes WHERE banco <> '' AND fechamento IS NOT NULL) AS cartoes,
+      EXISTS (SELECT 1 FROM fixos WHERE tipo = 'Renda') AS renda,
+      EXISTS (SELECT 1 FROM fixos WHERE tipo <> 'Renda') AS contas,
+      EXISTS (SELECT 1 FROM lancamentos) OR EXISTS (SELECT 1 FROM parcelados) AS lancou,
+      EXISTS (SELECT 1 FROM lancamentos WHERE origem = 'importacao') OR EXISTS (SELECT 1 FROM parcelados WHERE origem = 'importacao') AS importou,
+      EXISTS (SELECT 1 FROM orcamentos) AS orcamento,
+      EXISTS (SELECT 1 FROM metas) AS meta`);
+  return [
+    { chave: "cartoes", titulo: "Confira seus cartões", link: "/cartoes", feito: r.cartoes,
+      texto: "Nome do banco, limite e dia de FECHAMENTO de cada cartão. É o fechamento que decide em qual fatura cada compra cai." },
+    { chave: "renda", titulo: "Cadastre o salário como fixo", link: "/fixos", feito: r.renda,
+      texto: "Salário no 5º dia útil e adiantamento no dia 20. Ou importe o contracheque em PDF, que cria os dois sozinho." },
+    { chave: "contas", titulo: "Cadastre as contas fixas", link: "/fixos", feito: r.contas,
+      texto: "Aluguel, internet, luz, assinaturas… Entram sozinhas todo mês; você só marca o \"pago\"." },
+    { chave: "importou", titulo: "Importe uma fatura ou extrato", link: "/importar", feito: r.importou,
+      texto: "Fatura do cartão (.xlsx), extrato do banco ou do Flash (.csv) e contracheque (.pdf). Poupa digitação e não duplica." },
+    { chave: "lancou", titulo: "Faça um lançamento à mão", link: "/lancamentos", feito: r.lancou,
+      texto: "Para o que não vem em arquivo: compra em dinheiro, Pix avulso, parcelado novo. Também dá pelo app do celular." },
+    { chave: "orcamento", titulo: "Defina limites por categoria", link: "/orcamento", feito: r.orcamento,
+      texto: "Ex.: Mercado R$ 800, iFood R$ 150. O painel avisa quando chegar a 90% e quando estourar." },
+    { chave: "meta", titulo: "Crie uma meta", link: "/metas", feito: r.meta,
+      texto: "Reserva de emergência, viagem, carro… Lançamentos de Poupança ligados à meta enchem a barra." },
+  ];
+}

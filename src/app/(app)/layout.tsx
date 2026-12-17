@@ -2,6 +2,7 @@ import Link from "next/link";
 import { exigirLogin, encerrarSessao } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import InstalarApp from "@/components/InstalarApp";
+import FecharDicas from "@/components/FecharDicas";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ const MENU = [
   { href: "/patrimonio", txt: "💰 Patrimônio" },
   { href: "/cartoes", txt: "💳 Cartões" },
   { href: "/categorias", txt: "🏷️ Categorias" },
+  { href: "/ajuda", txt: "❓ Ajuda" },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -44,6 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
       <main className="max-w-6xl mx-auto p-4">{children}</main>
+      <FecharDicas />
     </div>
   );
 }
