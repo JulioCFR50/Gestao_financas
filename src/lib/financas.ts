@@ -9,6 +9,9 @@ export type Cartao = { numero: number; banco: string; limite: number; fechamento
 export type Lancamento = {
   id: number; data: string; descricao: string; tipo: string; valor: number;
   categoria: string; forma: string; pago: boolean; obs: string;
+  meta_id?: number | null;
+  /** Preenchido quando a linha vem de uma Entrada Fixa (não é um lançamento gravado). */
+  fixoId?: number;
 };
 export type ParcelaMes = {
   id: number; descricao: string; cartao: number; valor_total: number; parcelas: number;
@@ -56,7 +59,7 @@ export async function lancamentosDoMes(ano: number, mes: number): Promise<Lancam
   const [ini, fim] = intervalo(ano, mes);
   const rows = await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-            categoria, forma, pago, obs
+            categoria, forma, pago, obs, meta_id
        FROM lancamentos WHERE data >= $1 AND data < $2 ORDER BY data DESC, id DESC`,
     [ini, fim]
   );
@@ -148,11 +151,144 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   if (!(valor > 0)) throw new Error("Valor inválido");
   if (!(TIPOS as readonly string[]).includes(tipo)) throw new Error("Tipo inválido");
   if (forma && ![...FORMAS_FIXAS, ...codigos].includes(forma)) throw new Error("Forma de pagamento inválida");
+  const metaId = tipo === "Poupança" && Number(d.meta_id) > 0 ? Number(d.meta_id) : null;
   const r = await q<{ id: number }>(
-    `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, meta_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
     [data, descricao, tipo, Math.round(valor * 100) / 100, String(d.categoria ?? ""), forma,
-     d.pago !== false && d.pago !== "false", String(d.obs ?? "").trim(), origem]
+     d.pago !== false && d.pago !== "false", String(d.obs ?? "").trim(), origem, metaId]
   );
   return { tabela: "lancamentos", id: r[0].id, msg: `Lançado em ${data.slice(8, 10)}/${data.slice(5, 7)}/${data.slice(0, 4)}` };
+}
+
+// ======================= Fase 2 =======================
+
+export type Fixo = {
+  id: number; descricao: string; dia: number; tipo: string; valor: number;
+  categoria: string; forma: string; obs: string; inicio: string; fim: string | null;
+};
+
+const ultimoDia = (ano: number, mes: number) => new Date(ano, mes, 0).getDate();
+
+export async function fixos(): Promise<Fixo[]> {
+  return (await q(
+    `SELECT id, descricao, dia, tipo, valor::float AS valor, categoria, forma, obs,
+            to_char(inicio,'YYYY-MM-DD') AS inicio, to_char(fim,'YYYY-MM-DD') AS fim
+       FROM fixos ORDER BY dia, id`
+  )) as Fixo[];
+}
+
+/** O fixo vale no mês se começou até o fim do mês e não terminou antes do início dele. */
+function fixoValeNoMes(f: Fixo, ano: number, mes: number) {
+  const ini = `${chaveMes(ano, mes)}-01`;
+  const fim = `${chaveMes(ano, mes)}-${String(ultimoDia(ano, mes)).padStart(2, "0")}`;
+  return f.inicio <= fim && (!f.fim || f.fim >= ini);
+}
+
+/** Transforma os fixos do mês em linhas de lançamento (com o "pago" daquele mês). */
+export function fixosComoLancamentos(lista: Fixo[], pagos: Set<string>, ano: number, mes: number): Lancamento[] {
+  const chave = chaveMes(ano, mes);
+  return lista.filter((f) => fixoValeNoMes(f, ano, mes)).map((f) => ({
+    id: -f.id, fixoId: f.id,
+    data: `${chave}-${String(Math.min(f.dia, ultimoDia(ano, mes))).padStart(2, "0")}`,
+    descricao: f.descricao, tipo: f.tipo, valor: f.valor, categoria: f.categoria,
+    forma: f.forma, obs: f.obs, pago: pagos.has(`${f.id}|${chave}`), meta_id: null,
+  }));
+}
+
+async function pagosDosFixos(meses: string[]): Promise<Set<string>> {
+  if (!meses.length) return new Set();
+  const r = await q<{ fixo_id: number; mes: string }>(`SELECT fixo_id, mes FROM fixos_pagos WHERE mes = ANY($1)`, [meses]);
+  return new Set(r.map((x) => `${x.fixo_id}|${x.mes}`));
+}
+
+/** Tudo o que o painel e a tela de lançamentos precisam de um mês. */
+export async function dadosDoMes(ano: number, mes: number) {
+  const [cards, lanc, parc, fx, pagos] = await Promise.all([
+    cartoes(), lancamentosDoMes(ano, mes), parcelasDoMes(ano, mes), fixos(), pagosDosFixos([chaveMes(ano, mes)]),
+  ]);
+  const fixosMes = fixosComoLancamentos(fx, pagos, ano, mes);
+  return { cards, lanc, parc, fixosMes, todos: [...fixosMes, ...lanc] };
+}
+
+/** Balanço do ano: o resumo de cada um dos 12 meses, com poucas consultas. */
+export async function balancoDoAno(ano: number) {
+  const [cards, fx, pagos, lancAno, parcs] = await Promise.all([
+    cartoes(), fixos(),
+    pagosDosFixos(Array.from({ length: 12 }, (_, i) => chaveMes(ano, i + 1))),
+    q(`SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
+              categoria, forma, pago, obs, meta_id
+         FROM lancamentos WHERE data >= $1 AND data < $2`, [`${ano}-01-01`, `${ano + 1}-01-01`]) as Promise<Lancamento[]>,
+    q(`SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data
+         FROM parcelados WHERE data < $1 AND data >= $2`, [`${ano + 1}-01-01`, `${ano - 4}-01-01`]),
+  ]);
+  return Array.from({ length: 12 }, (_, i) => {
+    const mes = i + 1;
+    const idx = ano * 12 + i;
+    const lanc = [
+      ...fixosComoLancamentos(fx, pagos, ano, mes),
+      ...lancAno.filter((l) => Number(l.data.slice(5, 7)) === mes),
+    ];
+    const parc: ParcelaMes[] = (parcs as any[]).flatMap((p) => {
+      const ini = Number(p.data.slice(0, 4)) * 12 + Number(p.data.slice(5, 7)) - 1;
+      const k = idx - ini + 1;
+      return k >= 1 && k <= p.parcelas
+        ? [{ ...p, atual: k, valor_parcela: Math.round((p.valor_total / p.parcelas) * 100) / 100 }]
+        : [];
+    });
+    return { mes, ...resumo(lanc, parc, cards) };
+  });
+}
+
+// ---------- Metas ----------
+export type Meta = { id: number; nome: string; valor_alvo: number; prazo: string | null; cor: string; poupado: number };
+
+export async function metas(): Promise<Meta[]> {
+  return (await q(
+    `SELECT m.id, m.nome, m.valor_alvo::float AS valor_alvo, to_char(m.prazo,'YYYY-MM-DD') AS prazo, m.cor,
+            COALESCE(SUM(l.valor), 0)::float AS poupado
+       FROM metas m LEFT JOIN lancamentos l ON l.meta_id = m.id AND l.tipo = 'Poupança'
+      GROUP BY m.id ORDER BY m.id`
+  )) as Meta[];
+}
+
+// ---------- Patrimônio ----------
+export type Campo = { nome: string; rotulo: string; tipo?: "texto" | "numero" | "data" | "sim_nao" };
+
+/** Mesmos grupos e colunas da aba Patrimônio da planilha. */
+export const GRUPOS_PATRIMONIO: Record<string, { titulo: string; icone: string; descricao: string; valor: string; campos: Campo[] }> = {
+  guardado: {
+    titulo: "Dinheiro guardado", icone: "🏦", descricao: "Descrição", valor: "Valor",
+    campos: [
+      { nome: "objetivo", rotulo: "Objetivo" }, { nome: "banco", rotulo: "Banco" },
+      { nome: "liquidez", rotulo: "Liquidez" }, { nome: "pode_mexer", rotulo: "Pode mexer?", tipo: "sim_nao" },
+    ],
+  },
+  investimento: {
+    titulo: "Investimentos", icone: "📈", descricao: "Tipo", valor: "Valor atual",
+    campos: [{ nome: "corretora", rotulo: "Corretora" }, { nome: "categoria", rotulo: "Categoria" }],
+  },
+  veiculo: {
+    titulo: "Veículos", icone: "🚗", descricao: "Modelo", valor: "Tabela FIPE",
+    campos: [
+      { nome: "categoria", rotulo: "Categoria" }, { nome: "marca", rotulo: "Marca" },
+      { nome: "seguro", rotulo: "Seguro (R$/ano)", tipo: "numero" }, { nome: "ipva", rotulo: "IPVA (R$)", tipo: "numero" },
+    ],
+  },
+  imovel: {
+    titulo: "Imóveis", icone: "🏠", descricao: "Tipo", valor: "Valor de mercado",
+    campos: [
+      { nome: "valor_pago", rotulo: "Valor pago (R$)", tipo: "numero" }, { nome: "estado", rotulo: "Estado" },
+      { nome: "condominio", rotulo: "Condomínio (R$/mês)", tipo: "numero" },
+    ],
+  },
+};
+
+export type ItemPatrimonio = { id: number; grupo: string; descricao: string; valor: number; dados: Record<string, string>; atualizado_em: string };
+
+export async function patrimonio(): Promise<ItemPatrimonio[]> {
+  return (await q(
+    `SELECT id, grupo, descricao, valor::float AS valor, dados, to_char(atualizado_em,'YYYY-MM-DD') AS atualizado_em
+       FROM patrimonio ORDER BY grupo, id`
+  )) as ItemPatrimonio[];
 }

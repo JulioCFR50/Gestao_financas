@@ -1,7 +1,6 @@
 import Link from "next/link";
 import {
-  brl, cartoes, chaveMes, codigoCartao, lancamentosDoMes, lerMes, MESES, mesVizinho,
-  parcelasDoMes, rendaConfigurada, resumo,
+  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, rendaConfigurada, resumo,
 } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +17,8 @@ function Kpi({ titulo, valor, cor, icone }: { titulo: string; valor: number; cor
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [cards, lanc, parc, renda] = await Promise.all([
-    cartoes(), lancamentosDoMes(ano, mes), parcelasDoMes(ano, mes), rendaConfigurada(),
-  ]);
-  const r = resumo(lanc, parc, cards);
+  const [{ cards, lanc: soLanc, parc, todos }, renda] = await Promise.all([dadosDoMes(ano, mes), rendaConfigurada()]);
+  const r = resumo(todos, parc, cards);
   const maxDia = Math.max(1, ...r.porDia);
   const diasNoMes = new Date(ano, mes, 0).getDate();
   const termo = Math.min(100, r.termometro);
@@ -130,13 +127,13 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             <Link href={`/lancamentos?m=${chaveMes(ano, mes)}`} className="text-sm text-[#147a3d]">ver todos / lançar →</Link>
           </div>
           <ul className="mt-2 divide-y">
-            {lanc.slice(0, 8).map((l) => (
+            {soLanc.slice(0, 8).map((l) => (
               <li key={l.id} className="py-2 flex justify-between text-sm">
                 <span>{l.data.slice(8, 10)}/{l.data.slice(5, 7)} · {l.descricao}<span className="text-gray-400"> · {l.tipo}</span></span>
                 <span className={l.tipo === "Renda" ? "text-green-700" : ""}>{l.tipo === "Renda" ? "+" : "-"}{brl(l.valor)}</span>
               </li>
             ))}
-            {lanc.length === 0 && <li className="py-2 text-sm text-gray-500">Nenhum lançamento neste mês.</li>}
+            {soLanc.length === 0 && <li className="py-2 text-sm text-gray-500">Nenhum lançamento neste mês.</li>}
           </ul>
         </div>
       </section>

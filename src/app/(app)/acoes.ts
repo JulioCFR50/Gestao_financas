@@ -24,7 +24,7 @@ export async function lancar(form: FormData) {
             valorTotal: num(form.get("valorTotal")), parcelas: form.get("parcelas") }
         : { modo, data, descricao: form.get("descricao"), tipo: form.get("tipo"), valor: num(form.get("valor")),
             categoria: form.get("categoria"), forma: form.get("forma"), pago: form.get("pago") === "on",
-            obs: form.get("obs") },
+            obs: form.get("obs"), meta_id: form.get("meta_id") },
       "site"
     );
     revalidatePath("/");
@@ -89,4 +89,106 @@ export async function excluirCategoria(form: FormData) {
   await exigirLogin();
   await q(`DELETE FROM categorias WHERE id = $1`, [Number(form.get("id"))]);
   revalidatePath("/categorias");
+}
+
+// ======================= Fase 2 =======================
+
+const TIPOS_OK = ["Renda", "Necessidades", "Desejos", "Poupança"];
+
+export async function salvarFixo(form: FormData) {
+  await exigirLogin();
+  const id = Number(form.get("id")) || 0;
+  const dia = Math.min(31, Math.max(1, Number(form.get("dia")) || 1));
+  const tipo = String(form.get("tipo"));
+  const valor = num(form.get("valor"));
+  const descricao = String(form.get("descricao") ?? "").trim();
+  const inicio = String(form.get("inicio") || "") || null;
+  const fim = String(form.get("fim") || "") || null;
+  if (!descricao || !(valor > 0) || !TIPOS_OK.includes(tipo)) redirect("/fixos?erro=" + encodeURIComponent("Preencha descrição, tipo e valor"));
+  const campos = [descricao, dia, tipo, valor, String(form.get("categoria") ?? ""), String(form.get("forma") ?? ""),
+    String(form.get("obs") ?? "").trim(), inicio ? `${inicio}-01` : null, fim ? `${fim}-01` : null];
+  if (id) {
+    await q(`UPDATE fixos SET descricao=$1, dia=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, obs=$7,
+             inicio=COALESCE($8::date, inicio), fim=(date_trunc('month', $9::date) + interval '1 month - 1 day')::date
+             WHERE id=$10`, [...campos, id]);
+  } else {
+    await q(`INSERT INTO fixos (descricao, dia, tipo, valor, categoria, forma, obs, inicio, fim)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::date, date_trunc('month', now())::date),
+                     (date_trunc('month', $9::date) + interval '1 month - 1 day')::date)`, campos);
+  }
+  revalidatePath("/fixos");
+  revalidatePath("/");
+  redirect("/fixos?ok=1");
+}
+
+export async function excluirFixo(form: FormData) {
+  await exigirLogin();
+  await q(`DELETE FROM fixos WHERE id=$1`, [Number(form.get("id"))]);
+  revalidatePath("/fixos");
+  revalidatePath("/");
+}
+
+/** Marca/desmarca um fixo como pago num mês específico ("2027-03"). */
+export async function alternarFixoPago(form: FormData) {
+  await exigirLogin();
+  const id = Number(form.get("id"));
+  const mes = String(form.get("mes"));
+  if (!/^\d{4}-\d{2}$/.test(mes)) return;
+  const r = await q(`DELETE FROM fixos_pagos WHERE fixo_id=$1 AND mes=$2 RETURNING fixo_id`, [id, mes]);
+  if (!r.length) await q(`INSERT INTO fixos_pagos (fixo_id, mes) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [id, mes]);
+  revalidatePath("/lancamentos");
+}
+
+export async function salvarMeta(form: FormData) {
+  await exigirLogin();
+  const id = Number(form.get("id")) || 0;
+  const nome = String(form.get("nome") ?? "").trim();
+  if (!nome) return;
+  const prazo = String(form.get("prazo") || "") || null;
+  const cor = /^#[0-9a-fA-F]{6}$/.test(String(form.get("cor"))) ? String(form.get("cor")) : "#147a3d";
+  const params = [nome, num(form.get("valor_alvo")) || 0, prazo, cor];
+  if (id) await q(`UPDATE metas SET nome=$1, valor_alvo=$2, prazo=$3, cor=$4 WHERE id=$5`, [...params, id]);
+  else await q(`INSERT INTO metas (nome, valor_alvo, prazo, cor) VALUES ($1,$2,$3,$4)`, params);
+  revalidatePath("/metas");
+}
+
+export async function excluirMeta(form: FormData) {
+  await exigirLogin();
+  await q(`DELETE FROM metas WHERE id=$1`, [Number(form.get("id"))]);
+  revalidatePath("/metas");
+}
+
+/** Guardar dinheiro numa meta = um lançamento de Poupança ligado a ela. */
+export async function depositarMeta(form: FormData) {
+  await exigirLogin();
+  const valor = num(form.get("valor"));
+  const id = Number(form.get("id"));
+  if (!(valor > 0)) redirect("/metas?erro=" + encodeURIComponent("Valor inválido"));
+  const nome = (await q<{ nome: string }>(`SELECT nome FROM metas WHERE id=$1`, [id]))[0]?.nome ?? "Meta";
+  const data = String(form.get("data") || "") || new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  await q(`INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, origem, meta_id)
+           VALUES ($1,$2,'Poupança',$3,'📈 Investimento','Pix',true,'site',$4)`, [data, `Meta: ${nome}`, valor, id]);
+  revalidatePath("/metas");
+  revalidatePath("/");
+  redirect("/metas?ok=1");
+}
+
+export async function salvarPatrimonio(form: FormData) {
+  await exigirLogin();
+  const id = Number(form.get("id")) || 0;
+  const grupo = String(form.get("grupo"));
+  const descricao = String(form.get("descricao") ?? "").trim();
+  if (!descricao || !["guardado", "investimento", "veiculo", "imovel"].includes(grupo)) return;
+  const dados: Record<string, string> = {};
+  for (const [k, v] of form.entries()) if (k.startsWith("d_")) dados[k.slice(2)] = String(v).trim();
+  const params = [grupo, descricao, num(form.get("valor")) || 0, JSON.stringify(dados)];
+  if (id) await q(`UPDATE patrimonio SET grupo=$1, descricao=$2, valor=$3, dados=$4::jsonb, atualizado_em=CURRENT_DATE WHERE id=$5`, [...params, id]);
+  else await q(`INSERT INTO patrimonio (grupo, descricao, valor, dados) VALUES ($1,$2,$3,$4::jsonb)`, params);
+  revalidatePath("/patrimonio");
+}
+
+export async function excluirPatrimonio(form: FormData) {
+  await exigirLogin();
+  await q(`DELETE FROM patrimonio WHERE id=$1`, [Number(form.get("id"))]);
+  revalidatePath("/patrimonio");
 }

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import FormLancamento from "./FormLancamento";
-import { alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
+import { alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
-  brl, cartoes, categorias, codigoCartao, FORMAS_FIXAS, lancamentosDoMes, lerMes, MESES, mesVizinho,
-  nomeCartao, parcelasDoMes,
+  brl, categorias, chaveMes, codigoCartao, dadosDoMes, FORMAS_FIXAS, lerMes, MESES, mesVizinho, metas,
+  nomeCartao,
 } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 export default async function Lancamentos({ searchParams }: { searchParams: Promise<{ m?: string; ok?: string; erro?: string }> }) {
   const sp = await searchParams;
   const { ano, mes } = lerMes(sp.m);
-  const [cards, cats, lanc, parc] = await Promise.all([
-    cartoes(), categorias(), lancamentosDoMes(ano, mes), parcelasDoMes(ano, mes),
+  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas] = await Promise.all([
+    dadosDoMes(ano, mes), categorias(), metas(),
   ]);
   const atual = lerMes();
   const hoje = ano === atual.ano && mes === atual.mes
@@ -34,7 +34,41 @@ export default async function Lancamentos({ searchParams }: { searchParams: Prom
       {sp.erro && <p className="card p-3 text-red-700">⚠️ {sp.erro}</p>}
 
       <FormLancamento hoje={hoje} categorias={cats.map((c) => c.nome)} formas={formas}
-        cartoes={cards.map((c) => ({ valor: codigoCartao(c.numero), nome: nomeCartao(c) }))} />
+        cartoes={cards.map((c) => ({ valor: codigoCartao(c.numero), nome: nomeCartao(c) }))}
+        metas={listaMetas.map((m) => ({ id: m.id, nome: m.nome }))} />
+
+      {fixosMes.length > 0 && (
+        <div className="card overflow-x-auto">
+          <div className="flex justify-between items-center p-3 pb-0">
+            <h2 className="font-semibold">🔁 Fixos deste mês</h2>
+            <Link href="/fixos" className="text-sm text-[#147a3d]">editar fixos →</Link>
+          </div>
+          <table className="w-full text-sm">
+            <thead className="text-left text-gray-500 border-b">
+              <tr><th className="p-3">Dia</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th>
+                <th className="p-3">Forma</th><th className="p-3 text-right">Valor</th><th className="p-3">Pago</th></tr>
+            </thead>
+            <tbody className="divide-y">
+              {fixosMes.map((f) => (
+                <tr key={f.id}>
+                  <td className="p-3">{f.data.slice(8, 10)}</td>
+                  <td className="p-3">{f.descricao}</td>
+                  <td className="p-3">{f.tipo}</td>
+                  <td className="p-3">{nomePorCodigo[f.forma] ?? f.forma}</td>
+                  <td className={`p-3 text-right whitespace-nowrap ${f.tipo === "Renda" ? "text-green-700" : ""}`}>{brl(f.valor)}</td>
+                  <td className="p-3">
+                    <form action={alternarFixoPago}>
+                      <input type="hidden" name="id" value={f.fixoId} />
+                      <input type="hidden" name="mes" value={chaveMes(ano, mes)} />
+                      <button title="Marcar/desmarcar neste mês">{f.pago ? "✅" : "⬜"}</button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">

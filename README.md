@@ -47,9 +47,18 @@ As tabelas são criadas automaticamente na primeira vez que o site abre, já com
 
 ## Telas
 - **Painel** — Entradas, Saídas, Investido, Saldo, termômetro, gastos diários, faturas dos 6 cartões, gastos por categoria.
-- **Lançamentos** — lançar (comum ou parcelado), lista do mês, marcar pago, excluir.
+- **Lançamentos** — lançar (comum ou parcelado), lista do mês, fixos do mês (com "pago" mês a mês), marcar pago, excluir.
+- **Fixos** — receitas e despesas que se repetem todo mês (salário, aluguel, internet...), com mês de início e fim.
+- **Balanço** — os 12 meses do ano lado a lado, gráfico Entradas × Saídas e total gasto por cartão.
+- **Metas** — objetivos com valor, prazo e barra de progresso; "Guardar" cria um lançamento de Poupança ligado à meta.
+- **Patrimônio** — dinheiro guardado, investimentos, veículos e imóveis (mesmos campos da planilha).
 - **Cartões** — banco, limite, dia de fechamento, cor e renda mensal.
 - **Categorias** — adicionar e remover.
+
+## Atualizar o site depois de uma nova versão
+Arraste de novo **todo o conteúdo** da pasta `gestao-site` em **Add file > Upload files** no GitHub
+e clique em **Commit changes**. Arquivos com o mesmo nome são substituídos; a Vercel publica sozinha.
+As tabelas novas do banco são criadas automaticamente — nada é apagado.
 
 ## Regras de cálculo (iguais à planilha)
 - **Entradas** = lançamentos do tipo Renda.

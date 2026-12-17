@@ -8,10 +8,12 @@ type Props = {
   categorias: string[];
   formas: { valor: string; nome: string }[];
   cartoes: { valor: string; nome: string }[];
+  metas: { id: number; nome: string }[];
 };
 
-export default function FormLancamento({ hoje, categorias, formas, cartoes }: Props) {
+export default function FormLancamento({ hoje, categorias, formas, cartoes, metas }: Props) {
   const [modo, setModo] = useState<"variavel" | "parcelado">("variavel");
+  const [tipo, setTipo] = useState("Necessidades");
   const [total, setTotal] = useState("");
   const [parcelas, setParcelas] = useState("");
   const t = Number(total.replace(/\./g, "").replace(",", "."));
@@ -45,7 +47,7 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes }: Pr
           <div className="grid sm:grid-cols-3 gap-3">
             <div>
               <label className="rotulo">Tipo</label>
-              <select name="tipo" className="campo">
+              <select name="tipo" className="campo" value={tipo} onChange={(e) => setTipo(e.target.value)}>
                 {["Necessidades", "Desejos", "Renda", "Poupança"].map((x) => <option key={x}>{x}</option>)}
               </select>
             </div>
@@ -72,6 +74,15 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes }: Pr
               <input name="obs" className="campo" />
             </div>
           </div>
+          {tipo === "Poupança" && metas.length > 0 && (
+            <div>
+              <label className="rotulo">Guardar para a meta (opcional)</label>
+              <select name="meta_id" className="campo" defaultValue="">
+                <option value="">Nenhuma</option>
+                {metas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+              </select>
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="pago" defaultChecked className="w-4 h-4" /> Pago / Recebido
           </label>

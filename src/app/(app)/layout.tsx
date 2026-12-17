@@ -13,6 +13,10 @@ async function sair() {
 const MENU = [
   { href: "/", txt: "📊 Painel" },
   { href: "/lancamentos", txt: "🧾 Lançamentos" },
+  { href: "/fixos", txt: "🔁 Fixos" },
+  { href: "/balanco", txt: "📅 Balanço" },
+  { href: "/metas", txt: "🎯 Metas" },
+  { href: "/patrimonio", txt: "💰 Patrimônio" },
   { href: "/cartoes", txt: "💳 Cartões" },
   { href: "/categorias", txt: "🏷️ Categorias" },
 ];

@@ -134,6 +134,46 @@ async function criar() {
     valor TEXT NOT NULL
   )`);
 
+  // ---- Fase 2 ----
+  await s.query(`CREATE TABLE IF NOT EXISTS metas (
+    id SERIAL PRIMARY KEY,
+    nome TEXT NOT NULL,
+    valor_alvo NUMERIC(12,2) NOT NULL DEFAULT 0,
+    prazo DATE,
+    cor TEXT NOT NULL DEFAULT '#147a3d',
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await s.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS meta_id INT REFERENCES metas(id) ON DELETE SET NULL`);
+  // Entradas/despesas fixas: entram sozinhas em todos os meses a partir de "inicio"
+  await s.query(`CREATE TABLE IF NOT EXISTS fixos (
+    id SERIAL PRIMARY KEY,
+    descricao TEXT NOT NULL,
+    dia INT NOT NULL CHECK (dia BETWEEN 1 AND 31),
+    tipo TEXT NOT NULL CHECK (tipo IN ('Renda','Necessidades','Desejos','Poupança')),
+    valor NUMERIC(12,2) NOT NULL CHECK (valor > 0),
+    categoria TEXT NOT NULL DEFAULT '',
+    forma TEXT NOT NULL DEFAULT '',
+    obs TEXT NOT NULL DEFAULT '',
+    inicio DATE NOT NULL DEFAULT date_trunc('month', now())::date,
+    fim DATE,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  // Marca quais fixos já foram pagos em cada mês ("2027-03")
+  await s.query(`CREATE TABLE IF NOT EXISTS fixos_pagos (
+    fixo_id INT NOT NULL REFERENCES fixos(id) ON DELETE CASCADE,
+    mes TEXT NOT NULL,
+    PRIMARY KEY (fixo_id, mes)
+  )`);
+  // Patrimônio: grupos iguais aos da planilha; campos específicos ficam em "dados"
+  await s.query(`CREATE TABLE IF NOT EXISTS patrimonio (
+    id SERIAL PRIMARY KEY,
+    grupo TEXT NOT NULL CHECK (grupo IN ('guardado','investimento','veiculo','imovel')),
+    descricao TEXT NOT NULL,
+    valor NUMERIC(14,2) NOT NULL DEFAULT 0,
+    dados JSONB NOT NULL DEFAULT '{}'::jsonb,
+    atualizado_em DATE NOT NULL DEFAULT CURRENT_DATE
+  )`);
+
   const [{ n: nc }] = (await s.query(`SELECT count(*)::int AS n FROM cartoes`)) as { n: number }[];
   if (nc === 0) {
     for (const [numero, banco, limite, fech, cor] of CARTOES) {
