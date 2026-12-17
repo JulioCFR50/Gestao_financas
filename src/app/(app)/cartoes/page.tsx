@@ -12,6 +12,11 @@ export default async function Cartoes() {
         O nome do banco aparece no painel, nas listas e no app. Nos lançamentos o cartão continua
         identificado pelo número (Cartão 01 a 06).
       </p>
+      <p className="text-sm text-gray-600">
+        <b>Dia de fechamento:</b> compras feitas até esse dia entram na fatura do mês; compras depois dele vão para a
+        fatura do mês seguinte (vale também para a 1ª parcela das compras parceladas). Sem dia de fechamento, a compra
+        entra na fatura do próprio mês.
+      </p>
 
       <div className="grid md:grid-cols-2 gap-3">
         {cards.map((c) => (

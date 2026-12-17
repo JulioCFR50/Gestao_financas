@@ -66,20 +66,46 @@ export async function lancamentosDoMes(ano: number, mes: number): Promise<Lancam
   return rows as Lancamento[];
 }
 
-/** Parcelas que caem no mês: a parcela k de uma compra cai no mês da compra + (k-1). */
-export async function parcelasDoMes(ano: number, mes: number): Promise<ParcelaMes[]> {
-  const idx = ano * 12 + (mes - 1);
-  const rows = await q(
-    `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas,
-            to_char(data,'YYYY-MM-DD') AS data,
-            ($1 - (EXTRACT(YEAR FROM data)::int * 12 + EXTRACT(MONTH FROM data)::int - 1)) + 1 AS atual
-       FROM parcelados
-      WHERE $1 BETWEEN (EXTRACT(YEAR FROM data)::int * 12 + EXTRACT(MONTH FROM data)::int - 1)
-                   AND (EXTRACT(YEAR FROM data)::int * 12 + EXTRACT(MONTH FROM data)::int - 1) + parcelas - 1
-      ORDER BY data DESC, id DESC`,
-    [idx]
-  );
-  return (rows as any[]).map((r) => ({ ...r, valor_parcela: Math.round((r.valor_total / r.parcelas) * 100) / 100 }));
+/** Índice do mês (ano*12 + mês-1) da fatura em que uma compra no cartão entra.
+ *  Compra feita DEPOIS do dia de fechamento vai para a fatura do mês seguinte, como no banco. */
+export function idxFatura(data: string, fechamento: number | null | undefined) {
+  const a = Number(data.slice(0, 4)), m = Number(data.slice(5, 7)), d = Number(data.slice(8, 10));
+  return a * 12 + m - 1 + (fechamento && d > fechamento ? 1 : 0);
+}
+
+const numeroDoCartao = (forma: string) => (/^Cartão \d{2}$/.test(forma) ? Number(forma.slice(7)) : 0);
+
+/** Parcelas que caem no mês idx: a 1ª parcela entra na fatura da compra (respeitando o fechamento),
+ *  a 2ª no mês seguinte e assim por diante. */
+export function expandirParcelas(parcs: any[], cards: Cartao[], idx: number): ParcelaMes[] {
+  const fech = new Map(cards.map((c) => [c.numero, c.fechamento]));
+  return parcs.flatMap((p) => {
+    const k = idx - idxFatura(p.data, fech.get(p.cartao)) + 1;
+    return k >= 1 && k <= p.parcelas
+      ? [{ ...p, atual: k, valor_parcela: Math.round((p.valor_total / p.parcelas) * 100) / 100 }]
+      : [];
+  });
+}
+
+async function parceladosDesde(dataIni: string) {
+  return q(
+    `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data
+       FROM parcelados WHERE data >= $1 ORDER BY data DESC, id DESC`, [dataIni]);
+}
+
+/** Parcelas que caem no mês (com o fechamento de cada cartão). */
+export async function parcelasDoMes(ano: number, mes: number, cards?: Cartao[]): Promise<ParcelaMes[]> {
+  const [cs, parcs] = await Promise.all([cards ? Promise.resolve(cards) : cartoes(), parceladosDesde(`${ano - 5}-01-01`)]);
+  return expandirParcelas(parcs as any[], cs, ano * 12 + (mes - 1));
+}
+
+/** Compras à vista no cartão que entram na fatura do mês idx (podem ser do mês anterior, depois do fechamento). */
+export function lancamentosNaFatura(lista: Lancamento[], cards: Cartao[], idx: number): Lancamento[] {
+  const fech = new Map(cards.map((c) => [c.numero, c.fechamento]));
+  return lista.filter((l) => {
+    const n = numeroDoCartao(l.forma);
+    return n > 0 && l.tipo !== "Renda" && idxFatura(l.data, fech.get(n)) === idx;
+  });
 }
 
 export async function rendaConfigurada(): Promise<number> {
@@ -88,7 +114,7 @@ export async function rendaConfigurada(): Promise<number> {
 }
 
 /** Números do painel, com a mesma lógica da planilha. */
-export function resumo(lanc: Lancamento[], parc: ParcelaMes[], cards: Cartao[]) {
+export function resumo(lanc: Lancamento[], parc: ParcelaMes[], cards: Cartao[], naFatura?: Lancamento[]) {
   const soma = (t: string) => lanc.filter((l) => l.tipo === t).reduce((s, l) => s + l.valor, 0);
   const totalParcelas = parc.reduce((s, p) => s + p.valor_parcela, 0);
   const entradas = soma("Renda");
@@ -100,7 +126,7 @@ export function resumo(lanc: Lancamento[], parc: ParcelaMes[], cards: Cartao[]) 
 
   const faturas = cards.map((c) => {
     const cod = codigoCartao(c.numero);
-    const avulsos = lanc.filter((l) => l.forma === cod && l.tipo !== "Renda").reduce((s, l) => s + l.valor, 0);
+    const avulsos = (naFatura ?? lanc).filter((l) => l.forma === cod && l.tipo !== "Renda").reduce((s, l) => s + l.valor, 0);
     const parcelas = parc.filter((p) => p.cartao === c.numero).reduce((s, p) => s + p.valor_parcela, 0);
     const fatura = avulsos + parcelas;
     return { ...c, fatura, usoPct: c.limite > 0 ? Math.min(100, (fatura / c.limite) * 100) : 0 };
@@ -280,39 +306,50 @@ async function pagosDosFixos(meses: string[]): Promise<Set<string>> {
 
 /** Tudo o que o painel e a tela de lançamentos precisam de um mês. */
 export async function dadosDoMes(ano: number, mes: number) {
-  const [cards, lanc, parc, fx, pagos] = await Promise.all([
-    cartoes(), lancamentosDoMes(ano, mes), parcelasDoMes(ano, mes), fixos(), pagosDosFixos([chaveMes(ano, mes)]),
+  const ant = lerMes(mesVizinho(ano, mes, -1));
+  const [cards, lancDoisMeses, parcs, fx, pagos] = await Promise.all([
+    cartoes(),
+    lancamentosEntre(`${chaveMes(ant.ano, ant.mes)}-01`, `${mesVizinho(ano, mes, 1)}-01`),
+    parceladosDesde(`${ano - 5}-01-01`),
+    fixos(),
+    pagosDosFixos([chaveMes(ano, mes)]),
   ]);
+  const chave = chaveMes(ano, mes);
+  const lanc = lancDoisMeses.filter((l) => l.data.startsWith(chave));
   const fixosMes = fixosComoLancamentos(fx, pagos, ano, mes);
-  return { cards, lanc, parc, fixosMes, todos: [...fixosMes, ...lanc] };
+  const idx = ano * 12 + mes - 1;
+  const parc = expandirParcelas(parcs as any[], cards, idx);
+  // fatura do mês = compras deste mês até o fechamento + compras do mês anterior depois do fechamento
+  const naFatura = lancamentosNaFatura(
+    [...lancDoisMeses, ...fixosMes, ...fixosComoLancamentos(fx, new Set(), ant.ano, ant.mes)], cards, idx);
+  return { cards, lanc, parc, fixosMes, todos: [...fixosMes, ...lanc], naFatura };
+}
+
+async function lancamentosEntre(ini: string, fimExclusivo: string): Promise<Lancamento[]> {
+  return (await q(
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
+            categoria, forma, pago, obs, meta_id
+       FROM lancamentos WHERE data >= $1 AND data < $2 ORDER BY data DESC, id DESC`, [ini, fimExclusivo])) as Lancamento[];
 }
 
 /** Balanço do ano: o resumo de cada um dos 12 meses, com poucas consultas. */
 export async function balancoDoAno(ano: number) {
-  const [cards, fx, pagos, lancAno, parcs] = await Promise.all([
+  const [cards, fx, pagos, lancs, parcs] = await Promise.all([
     cartoes(), fixos(),
     pagosDosFixos(Array.from({ length: 12 }, (_, i) => chaveMes(ano, i + 1))),
-    q(`SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-              categoria, forma, pago, obs, meta_id
-         FROM lancamentos WHERE data >= $1 AND data < $2`, [`${ano}-01-01`, `${ano + 1}-01-01`]) as Promise<Lancamento[]>,
-    q(`SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data
-         FROM parcelados WHERE data < $1 AND data >= $2`, [`${ano + 1}-01-01`, `${ano - 4}-01-01`]),
+    lancamentosEntre(`${ano - 1}-12-01`, `${ano + 1}-01-01`), // inclui dezembro anterior (fatura de janeiro)
+    parceladosDesde(`${ano - 5}-01-01`),
   ]);
   return Array.from({ length: 12 }, (_, i) => {
     const mes = i + 1;
     const idx = ano * 12 + i;
-    const lanc = [
-      ...fixosComoLancamentos(fx, pagos, ano, mes),
-      ...lancAno.filter((l) => Number(l.data.slice(5, 7)) === mes),
-    ];
-    const parc: ParcelaMes[] = (parcs as any[]).flatMap((p) => {
-      const ini = Number(p.data.slice(0, 4)) * 12 + Number(p.data.slice(5, 7)) - 1;
-      const k = idx - ini + 1;
-      return k >= 1 && k <= p.parcelas
-        ? [{ ...p, atual: k, valor_parcela: Math.round((p.valor_total / p.parcelas) * 100) / 100 }]
-        : [];
-    });
-    return { mes, ...resumo(lanc, parc, cards) };
+    const ant = lerMes(mesVizinho(ano, mes, -1));
+    const fixosMes = fixosComoLancamentos(fx, pagos, ano, mes);
+    const lanc = [...fixosMes, ...lancs.filter((l) => l.data.startsWith(chaveMes(ano, mes)))];
+    const naFatura = lancamentosNaFatura(
+      [...lanc, ...fixosComoLancamentos(fx, new Set(), ant.ano, ant.mes),
+       ...lancs.filter((l) => l.data.startsWith(chaveMes(ant.ano, ant.mes)))], cards, idx);
+    return { mes, ...resumo(lanc, expandirParcelas(parcs as any[], cards, idx), cards, naFatura) };
   });
 }
 

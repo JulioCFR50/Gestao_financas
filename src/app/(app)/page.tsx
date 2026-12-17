@@ -1,7 +1,25 @@
 import Link from "next/link";
 import {
-  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, rendaConfigurada, resumo,
+  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, rendaConfigurada, resumo,
 } from "@/lib/financas";
+
+type Alerta = { nivel: "perigo" | "atencao" | "info"; texto: string; link?: string };
+
+const CORES_ALERTA = {
+  perigo: "bg-red-50 border-red-300 text-red-800",
+  atencao: "bg-amber-50 border-amber-300 text-amber-900",
+  info: "bg-blue-50 border-blue-200 text-blue-900",
+};
+
+/** Período de compras que entra na fatura do mês: do dia seguinte ao fechamento do mês anterior até o fechamento. */
+function periodoFatura(ano: number, mes: number, fech: number) {
+  const ant = new Date(ano, mes - 2, 1);
+  const ultimoAnt = new Date(ano, mes - 1, 0).getDate();
+  const ultimo = new Date(ano, mes, 0).getDate();
+  const iniDia = Math.min(fech + 1, ultimoAnt + 1);
+  const ini = iniDia > ultimoAnt ? `01/${String(mes).padStart(2, "0")}` : `${String(iniDia).padStart(2, "0")}/${String(ant.getMonth() + 1).padStart(2, "0")}`;
+  return `${ini} a ${String(Math.min(fech, ultimo)).padStart(2, "0")}/${String(mes).padStart(2, "0")}`;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +35,45 @@ function Kpi({ titulo, valor, cor, icone }: { titulo: string; valor: number; cor
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [{ cards, lanc: soLanc, parc, todos }, renda] = await Promise.all([dadosDoMes(ano, mes), rendaConfigurada()]);
-  const r = resumo(todos, parc, cards);
+  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas] = await Promise.all([
+    dadosDoMes(ano, mes), rendaConfigurada(), metas(),
+  ]);
+  const r = resumo(todos, parc, cards, naFatura);
+
+  // ---------- Alertas ----------
+  const hojeTxt = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const hoje = lerMes();
+  const ehMesAtual = hoje.ano === ano && hoje.mes === mes;
+  const diaHoje = Number(hojeTxt.slice(8, 10));
+  const mesTxt = chaveMes(ano, mes);
+  const alertas: Alerta[] = [];
+  for (const c of r.faturas) {
+    if (c.limite > 0 && c.fatura >= c.limite) alertas.push({ nivel: "perigo", texto: `${c.banco || codigoCartao(c.numero)}: fatura de ${brl(c.fatura)} passou do limite de ${brl(c.limite)}.` });
+    else if (c.limite > 0 && c.usoPct >= 80) alertas.push({ nivel: "atencao", texto: `${c.banco || codigoCartao(c.numero)}: ${c.usoPct.toFixed(0)}% do limite já usado nesta fatura.` });
+  }
+  if (r.entradas > 0 && r.termometro > 100) alertas.push({ nivel: "perigo", texto: `As saídas (${brl(r.saidas)}) passaram das entradas (${brl(r.entradas)}).` });
+  else if (r.saldo < 0) alertas.push({ nivel: "perigo", texto: `Saldo do mês negativo: ${brl(r.saldo)}.` });
+  if (mesTxt <= hojeTxt.slice(0, 7)) {
+    const vencidos = [...fixosMes, ...soLanc].filter((l) => !l.pago && l.data < hojeTxt);
+    const despesas = vencidos.filter((l) => l.tipo !== "Renda");
+    const receitas = vencidos.filter((l) => l.tipo === "Renda");
+    if (despesas.length) alertas.push({ nivel: "atencao", link: `/lancamentos?m=${mesTxt}`,
+      texto: `${despesas.length} conta(s) vencida(s) ainda não marcada(s) como paga(s): ${despesas.slice(0, 3).map((l) => l.descricao).join(", ")}${despesas.length > 3 ? "…" : ""} (${brl(despesas.reduce((s, l) => s + l.valor, 0))}).` });
+    if (receitas.length) alertas.push({ nivel: "info", link: `/lancamentos?m=${mesTxt}`,
+      texto: `${receitas.length} entrada(s) prevista(s) ainda não marcada(s) como recebida(s): ${receitas.map((l) => l.descricao).slice(0, 3).join(", ")}.` });
+  }
+  if (ehMesAtual) {
+    for (const c of cards) {
+      if (!c.fechamento) continue;
+      const falta = c.fechamento - diaHoje;
+      if (falta >= 0 && falta <= 3) alertas.push({ nivel: "info", texto: `${c.banco || codigoCartao(c.numero)} fecha ${falta === 0 ? "hoje" : `em ${falta} dia(s)`} (dia ${c.fechamento}). Compras depois disso vão para a fatura do mês seguinte.` });
+    }
+    for (const m of listaMetas) {
+      if (!m.prazo || m.poupado >= m.valor_alvo) continue;
+      const dias = Math.round((new Date(m.prazo).getTime() - new Date(hojeTxt).getTime()) / 86400000);
+      if (dias >= 0 && dias <= 60) alertas.push({ nivel: "atencao", link: "/metas", texto: `Meta "${m.nome}" vence em ${dias} dia(s) e faltam ${brl(m.valor_alvo - m.poupado)}.` });
+    }
+  }
   const maxDia = Math.max(1, ...r.porDia);
   const diasNoMes = new Date(ano, mes, 0).getDate();
   const termo = Math.min(100, r.termometro);
@@ -32,6 +87,18 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         <h1 className="text-2xl font-bold flex-1 text-center">{MESES[mes - 1]} {ano}</h1>
         <Link href={`/?m=${mesVizinho(ano, mes, 1)}`} className="btn-sec">▶</Link>
       </div>
+
+      {alertas.length > 0 && (
+        <section className="space-y-2">
+          {alertas.map((a, i) => (
+            <div key={i} className={`border rounded-xl px-4 py-2 text-sm flex items-center gap-2 ${CORES_ALERTA[a.nivel]}`}>
+              <span>{a.nivel === "perigo" ? "🔴" : a.nivel === "atencao" ? "⚠️" : "ℹ️"}</span>
+              <span className="flex-1">{a.texto}</span>
+              {a.link && <Link href={a.link} className="underline whitespace-nowrap">ver</Link>}
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi titulo="Entradas do mês" valor={r.entradas} cor="linear-gradient(135deg,#22a06b,#16794c)" icone="⬆️" />
@@ -87,13 +154,14 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                 <div>
                   <div className="text-xl">{c.banco || codigoCartao(c.numero)}</div>
                   <div className="text-xs opacity-80">{codigoCartao(c.numero)}{c.fechamento ? ` · fecha dia ${c.fechamento}` : ""}</div>
+                  {c.fechamento && <div className="text-[11px] opacity-75">compras de {periodoFatura(ano, mes, c.fechamento)}</div>}
                 </div>
                 <div className="flex">
                   <span className="w-7 h-7 rounded-full bg-[#eb001b]" />
                   <span className="w-7 h-7 rounded-full bg-[#f79e1b] -ml-3 opacity-90" />
                 </div>
               </div>
-              <div className="mt-4 text-xs opacity-85">Fatura total</div>
+              <div className="mt-3 text-xs opacity-85">Fatura de {MESES[mes - 1].toLowerCase()}</div>
               <div className="text-2xl font-bold">{brl(c.fatura)}</div>
               {c.limite > 0 && (
                 <>

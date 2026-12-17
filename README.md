@@ -65,9 +65,12 @@ As tabelas novas do banco são criadas automaticamente — nada é apagado.
 - **Entradas** = lançamentos do tipo Renda.
 - **Saídas** = Necessidades + Desejos + parcelas de cartão do mês.
 - **Investido** = Poupança. **Saldo** = Entradas − Saídas − Investido.
-- **Fatura do cartão** = compras à vista nesse cartão + parcelas do mês nesse cartão.
-- **Parcelado:** a parcela 1 cai no mês da compra, a 2 no mês seguinte, e assim por diante
-  (passa de dezembro para o ano seguinte sem problema).
+- **Fatura do cartão** = compras à vista nesse cartão + parcelas do mês nesse cartão, respeitando o
+  **dia de fechamento**: compra feita depois do fechamento entra na fatura do mês seguinte.
+- **Parcelado:** a parcela 1 cai na fatura da compra (com a mesma regra do fechamento), a 2 no mês
+  seguinte, e assim por diante (passa de dezembro para o ano seguinte sem problema).
+- **Alertas do painel:** cartão com 80%+ do limite, fatura acima do limite, saídas maiores que as entradas,
+  contas vencidas não pagas, entradas não recebidas, cartão fechando em até 3 dias, meta vencendo em até 60 dias.
 
 ## API do app (`/api/app`)
 - `GET /api/app?acao=opcoes&token=APP_TOKEN` → categorias, cartões, formas de pagamento.
