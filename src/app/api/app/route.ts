@@ -44,6 +44,7 @@ export async function POST(req: NextRequest) {
 
   try {
     if (d.acao === "lancar") {
+      delete d.id; // o app só cria lançamentos; editar é só pelo site
       const r = await gravarLancamento(d, "app");
       return json({ ok: true, msg: r.msg });
     }

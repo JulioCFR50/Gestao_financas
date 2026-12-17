@@ -47,7 +47,8 @@ As tabelas são criadas automaticamente na primeira vez que o site abre, já com
 
 ## Telas
 - **Painel** — Entradas, Saídas, Investido, Saldo, termômetro, gastos diários, faturas dos 6 cartões, gastos por categoria.
-- **Lançamentos** — lançar (comum ou parcelado), lista do mês, fixos do mês (com "pago" mês a mês), marcar pago, excluir.
+- **Lançamentos** — lançar (comum ou parcelado), lista do mês, fixos do mês (com "pago" mês a mês), marcar pago, ✏️ editar, excluir.
+- **Buscar** — procura por texto, tipo, categoria, forma/cartão e período, com totais; editar e excluir direto dos resultados.
 - **Fixos** — receitas e despesas que se repetem todo mês (salário, aluguel, internet...), com mês de início e fim.
 - **Balanço** — os 12 meses do ano lado a lado, gráfico Entradas × Saídas e total gasto por cartão.
 - **Metas** — objetivos com valor, prazo e barra de progresso; "Guardar" cria um lançamento de Poupança ligado à meta.

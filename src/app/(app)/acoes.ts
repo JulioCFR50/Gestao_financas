@@ -15,19 +15,22 @@ function num(v: FormDataEntryValue | null) {
 export async function lancar(form: FormData) {
   await exigirLogin();
   const data = String(form.get("data") ?? "");
+  const id = form.get("id");
   const volta = `/lancamentos?m=${data.slice(0, 7)}`;
   try {
     const modo = String(form.get("modo") ?? "variavel");
     const r = await gravarLancamento(
       modo === "parcelado"
-        ? { modo, data, descricao: form.get("descricao"), cartao: form.get("cartao"),
+        ? { id, modo, data, descricao: form.get("descricao"), cartao: form.get("cartao"),
             valorTotal: num(form.get("valorTotal")), parcelas: form.get("parcelas") }
-        : { modo, data, descricao: form.get("descricao"), tipo: form.get("tipo"), valor: num(form.get("valor")),
+        : { id, modo, data, descricao: form.get("descricao"), tipo: form.get("tipo"), valor: num(form.get("valor")),
             categoria: form.get("categoria"), forma: form.get("forma"), pago: form.get("pago") === "on",
             obs: form.get("obs"), meta_id: form.get("meta_id") },
       "site"
     );
     revalidatePath("/");
+    const voltar = String(form.get("voltar") ?? "");
+    if (voltar.startsWith("/busca")) redirect(`${voltar}${voltar.includes("?") ? "&" : "?"}ok=${encodeURIComponent(r.msg)}`);
     redirect(`${volta}&ok=${encodeURIComponent(r.msg)}`);
   } catch (e: any) {
     if (e?.digest?.startsWith?.("NEXT_REDIRECT")) throw e;

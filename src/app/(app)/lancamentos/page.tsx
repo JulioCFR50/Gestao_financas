@@ -1,15 +1,27 @@
 import Link from "next/link";
-import FormLancamento from "./FormLancamento";
+import FormLancamento, { type Inicial } from "./FormLancamento";
 import { alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, FORMAS_FIXAS, lerMes, MESES, mesVizinho, metas,
-  nomeCartao,
+  lancamentoPorId, nomeCartao, parceladoPorId,
 } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
 
-export default async function Lancamentos({ searchParams }: { searchParams: Promise<{ m?: string; ok?: string; erro?: string }> }) {
+export default async function Lancamentos({ searchParams }: {
+  searchParams: Promise<{ m?: string; ok?: string; erro?: string; editar?: string; editarParc?: string; voltar?: string }>;
+}) {
   const sp = await searchParams;
+  // Item em edição (pode vir da própria lista ou da busca)
+  let inicial: Inicial | undefined;
+  if (Number(sp.editar) > 0) {
+    const l = await lancamentoPorId(Number(sp.editar));
+    if (l) inicial = { modo: "variavel", ...l, meta_id: l.meta_id ?? null };
+  } else if (Number(sp.editarParc) > 0) {
+    const p = await parceladoPorId(Number(sp.editarParc));
+    if (p) inicial = { modo: "parcelado", ...p, cartao: codigoCartao(p.cartao) };
+  }
+  if (inicial && !sp.m) sp.m = inicial.data.slice(0, 7);
   const { ano, mes } = lerMes(sp.m);
   const [{ cards, lanc, parc, fixosMes }, cats, listaMetas] = await Promise.all([
     dadosDoMes(ano, mes), categorias(), metas(),
@@ -33,7 +45,9 @@ export default async function Lancamentos({ searchParams }: { searchParams: Prom
       {sp.ok && <p className="card p-3 text-green-700">✅ {sp.ok}</p>}
       {sp.erro && <p className="card p-3 text-red-700">⚠️ {sp.erro}</p>}
 
-      <FormLancamento hoje={hoje} categorias={cats.map((c) => c.nome)} formas={formas}
+      <FormLancamento key={inicial ? `${inicial.modo}-${inicial.id}` : "novo"} inicial={inicial}
+        voltar={sp.voltar} cancelarHref={sp.voltar || `/lancamentos?m=${chaveMes(ano, mes)}`}
+        hoje={hoje} categorias={cats.map((c) => c.nome)} formas={formas}
         cartoes={cards.map((c) => ({ valor: codigoCartao(c.numero), nome: nomeCartao(c) }))}
         metas={listaMetas.map((m) => ({ id: m.id, nome: m.nome }))} />
 
@@ -92,8 +106,9 @@ export default async function Lancamentos({ searchParams }: { searchParams: Prom
                   <form action={alternarPago}><input type="hidden" name="id" value={l.id} />
                     <button title="Marcar/desmarcar">{l.pago ? "✅" : "⬜"}</button></form>
                 </td>
-                <td className="p-3">
-                  <form action={excluirLancamento}><input type="hidden" name="id" value={l.id} />
+                <td className="p-3 whitespace-nowrap">
+                  <Link href={`/lancamentos?m=${chaveMes(ano, mes)}&editar=${l.id}`} className="mr-2" title="Editar">✏️</Link>
+                  <form action={excluirLancamento} className="inline"><input type="hidden" name="id" value={l.id} />
                     <button className="text-red-600" title="Excluir">🗑️</button></form>
                 </td>
               </tr>
@@ -118,8 +133,9 @@ export default async function Lancamentos({ searchParams }: { searchParams: Prom
                 <td className="p-3">{p.atual}/{p.parcelas}</td>
                 <td className="p-3 text-right">{brl(p.valor_parcela)}</td>
                 <td className="p-3 text-right">{brl(p.valor_total)}</td>
-                <td className="p-3">
-                  <form action={excluirParcelado}><input type="hidden" name="id" value={p.id} />
+                <td className="p-3 whitespace-nowrap">
+                  <Link href={`/lancamentos?m=${chaveMes(ano, mes)}&editarParc=${p.id}`} className="mr-2" title="Editar a compra">✏️</Link>
+                  <form action={excluirParcelado} className="inline"><input type="hidden" name="id" value={p.id} />
                     <button className="text-red-600" title="Excluir a compra inteira (todas as parcelas)">🗑️</button></form>
                 </td>
               </tr>

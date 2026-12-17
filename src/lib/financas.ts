@@ -129,6 +129,7 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   if (!descricao) throw new Error("Preencha a descrição");
   const cards = await cartoes();
   const codigos = cards.map((c) => codigoCartao(c.numero));
+  const editId = Number(d.id) > 0 ? Number(d.id) : 0; // preenchido = alterar em vez de criar
 
   if (d.modo === "parcelado") {
     const total = Number(d.valorTotal);
@@ -138,9 +139,18 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
     if (!(total > 0)) throw new Error("Valor total inválido");
     if (!(n >= 1 && n <= 48)) throw new Error("Parcelas deve ser de 1 a 48");
     if (!cards.some((c) => c.numero === numero)) throw new Error("Cartão inválido");
+    const valsP = [data, descricao, numero, Math.round(total * 100) / 100, n];
+    if (editId) {
+      const u = await q<{ id: number }>(
+        `UPDATE parcelados SET data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5 WHERE id=$6 RETURNING id`,
+        [...valsP, editId]
+      );
+      if (!u.length) throw new Error("Compra não encontrada");
+      return { tabela: "parcelados", id: editId, msg: "Compra parcelada alterada" };
+    }
     const r = await q<{ id: number }>(
       `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, origem) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [data, descricao, numero, Math.round(total * 100) / 100, n, origem]
+      [...valsP, origem]
     );
     return { tabela: "parcelados", id: r[0].id, msg: `${n}x de ${brl(total / n)} lançado a partir de ${data.slice(5, 7)}/${data.slice(0, 4)}` };
   }
@@ -152,13 +162,79 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   if (!(TIPOS as readonly string[]).includes(tipo)) throw new Error("Tipo inválido");
   if (forma && ![...FORMAS_FIXAS, ...codigos].includes(forma)) throw new Error("Forma de pagamento inválida");
   const metaId = tipo === "Poupança" && Number(d.meta_id) > 0 ? Number(d.meta_id) : null;
+  const vals = [data, descricao, tipo, Math.round(valor * 100) / 100, String(d.categoria ?? ""), forma,
+    d.pago !== false && d.pago !== "false", String(d.obs ?? "").trim()];
+  if (editId) {
+    const u = await q<{ id: number }>(
+      `UPDATE lancamentos SET data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9
+        WHERE id=$10 RETURNING id`,
+      [...vals, metaId, editId]
+    );
+    if (!u.length) throw new Error("Lançamento não encontrado");
+    return { tabela: "lancamentos", id: editId, msg: "Lançamento alterado" };
+  }
   const r = await q<{ id: number }>(
     `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, meta_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-    [data, descricao, tipo, Math.round(valor * 100) / 100, String(d.categoria ?? ""), forma,
-     d.pago !== false && d.pago !== "false", String(d.obs ?? "").trim(), origem, metaId]
+    [...vals, origem, metaId]
   );
   return { tabela: "lancamentos", id: r[0].id, msg: `Lançado em ${data.slice(8, 10)}/${data.slice(5, 7)}/${data.slice(0, 4)}` };
+}
+
+export async function lancamentoPorId(id: number): Promise<Lancamento | null> {
+  const r = await q(
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
+            categoria, forma, pago, obs, meta_id FROM lancamentos WHERE id=$1`, [id]);
+  return (r[0] as Lancamento) ?? null;
+}
+
+export type Parcelado = { id: number; data: string; descricao: string; cartao: number; valor_total: number; parcelas: number };
+
+export async function parceladoPorId(id: number): Promise<Parcelado | null> {
+  const r = await q(
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas
+       FROM parcelados WHERE id=$1`, [id]);
+  return (r[0] as Parcelado) ?? null;
+}
+
+// ---------- Busca ----------
+export type Filtros = { q?: string; tipo?: string; categoria?: string; forma?: string; de?: string; ate?: string };
+
+/** Procura lançamentos e compras parceladas com os filtros informados (todos opcionais). */
+export async function buscar(f: Filtros) {
+  const conds: string[] = [];
+  const params: unknown[] = [];
+  const add = (sqlTxt: string, v: unknown) => { params.push(v); conds.push(sqlTxt.replace("?", `$${params.length}`)); };
+  if (f.q?.trim()) add(`(descricao ILIKE ? OR obs ILIKE $X)`.replace("$X", `$${params.length + 1}`), `%${f.q.trim()}%`);
+  if (f.tipo) add(`tipo = ?`, f.tipo);
+  if (f.categoria) add(`categoria = ?`, f.categoria);
+  if (f.forma) add(`forma = ?`, f.forma);
+  if (f.de && /^\d{4}-\d{2}-\d{2}$/.test(f.de)) add(`data >= ?`, f.de);
+  if (f.ate && /^\d{4}-\d{2}-\d{2}$/.test(f.ate)) add(`data <= ?`, f.ate);
+  const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
+  const lanc = (await q(
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
+            categoria, forma, pago, obs, meta_id
+       FROM lancamentos ${where} ORDER BY data DESC, id DESC LIMIT 500`, params)) as Lancamento[];
+
+  // Compras parceladas: só entram se o filtro não exclui (tipo/categoria não se aplicam a elas)
+  let parc: Parcelado[] = [];
+  if (!f.tipo && !f.categoria) {
+    const pc: string[] = [];
+    const pp: unknown[] = [];
+    const addP = (sqlTxt: string, v: unknown) => { pp.push(v); pc.push(sqlTxt.replace("?", `$${pp.length}`)); };
+    if (f.q?.trim()) addP(`descricao ILIKE ?`, `%${f.q.trim()}%`);
+    if (f.forma) {
+      const n = Number(f.forma.replace(/\D/g, ""));
+      if (f.forma.startsWith("Cartão") && n) addP(`cartao = ?`, n); else pc.push("false");
+    }
+    if (f.de && /^\d{4}-\d{2}-\d{2}$/.test(f.de)) addP(`data >= ?`, f.de);
+    if (f.ate && /^\d{4}-\d{2}-\d{2}$/.test(f.ate)) addP(`data <= ?`, f.ate);
+    parc = (await q(
+      `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas
+         FROM parcelados ${pc.length ? "WHERE " + pc.join(" AND ") : ""} ORDER BY data DESC, id DESC LIMIT 200`, pp)) as Parcelado[];
+  }
+  return { lanc, parc };
 }
 
 // ======================= Fase 2 =======================
