@@ -75,11 +75,12 @@ export default function Ajuda() {
       </Secao>
 
       <Secao id="lancamentos" titulo="🧾 Lançamentos" link="/lancamentos">
-        <p>Onde você <b>lança, edita, exclui e marca como pago</b>. Escolha data, descrição, tipo, categoria, valor e forma (Pix, Débito, Dinheiro, Vale-alimentação ou um cartão).</p>
+        <p>Onde você <b>lança, edita, exclui e marca como pago</b>. Escolha data, descrição, tipo, categoria, valor e “Forma / onde”: Pix ou Débito (conta Bradesco), Vale-alimentação (Flash), Dinheiro ou um dos cartões de crédito.</p>
         <ul className="list-disc pl-5 space-y-1">
           <li><b>Parcelado:</b> informe o número de parcelas e o valor total; o site espalha as parcelas pelas faturas seguintes.</li>
           <li><b>Compra no cartão:</b> entra na fatura conforme o dia de fechamento do cartão.</li>
           <li><b>Fixos do mês</b> aparecem na mesma tela: é ali que você marca “pago/recebido” mês a mês.</li>
+          <li><b>Coluna “Onde”:</b> 💳 nome do cartão = cartão de crédito (vai para a fatura) · 🏦 Bradesco = conta corrente, por Pix ou débito · 🍽️ Flash = vale-alimentação da empresa · 💵 Dinheiro = em espécie. No topo da tela aparece quanto saiu de cada lugar no mês.</li>
           <li>✏️ edita, 🗑️ exclui. Lançamentos importados guardam o texto original do banco nas observações.</li>
         </ul>
       </Secao>

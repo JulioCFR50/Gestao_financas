@@ -2,6 +2,22 @@ import { q } from "./db";
 
 export const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança"] as const;
 export const FORMAS_FIXAS = ["Pix", "Débito", "Dinheiro", "Vale-alimentação"];
+
+/** De onde sai/entra o dinheiro em cada forma que não é cartão de crédito. */
+export const ORIGEM_FORMA: Record<string, { icone: string; onde: string; nome: string; cor: string }> = {
+  "Pix": { icone: "🏦", onde: "Bradesco", nome: "Pix (conta Bradesco)", cor: "#cc092f" },
+  "Débito": { icone: "🏦", onde: "Bradesco", nome: "Débito (conta Bradesco)", cor: "#cc092f" },
+  "Dinheiro": { icone: "💵", onde: "Dinheiro", nome: "Dinheiro (espécie)", cor: "#15803d" },
+  "Vale-alimentação": { icone: "🍽️", onde: "Flash", nome: "Vale-alimentação (Flash)", cor: "#ea580c" },
+};
+
+/** Opções de "Forma / onde" para os formulários: contas primeiro, depois os cartões. */
+export function opcoesForma(cards: Cartao[]) {
+  return [
+    ...FORMAS_FIXAS.map((f) => ({ valor: f, nome: `${ORIGEM_FORMA[f]?.icone ?? ""} ${ORIGEM_FORMA[f]?.nome ?? f}`.trim(), grupo: "conta" as const })),
+    ...cards.map((c) => ({ valor: codigoCartao(c.numero), nome: `💳 ${nomeCartao(c)} · crédito`, grupo: "cartao" as const })),
+  ];
+}
 export const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
   "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 

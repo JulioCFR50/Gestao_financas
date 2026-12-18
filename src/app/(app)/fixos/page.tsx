@@ -1,5 +1,6 @@
 import { excluirFixo, salvarFixo } from "../acoes";
-import { brl, cartoes, categorias, codigoCartao, FORMAS_FIXAS, fixos, nomeCartao, textoDiaFixo, TIPOS } from "@/lib/financas";
+import { brl, cartoes, categorias, fixos, opcoesForma, textoDiaFixo, TIPOS } from "@/lib/financas";
+import FormaPag from "@/components/FormaPag";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +11,7 @@ export default async function Fixos({ searchParams }: { searchParams: Promise<{ 
   const sp = await searchParams;
   const [lista, cats, cards] = await Promise.all([fixos(), categorias(), cartoes()]);
   const ed = lista.find((f) => f.id === Number(sp.editar));
-  const formas = [...FORMAS_FIXAS.map((f) => ({ v: f, n: f })), ...cards.map((c) => ({ v: codigoCartao(c.numero), n: nomeCartao(c) }))];
-  const nomeForma = Object.fromEntries(formas.map((f) => [f.v, f.n]));
+  const formas = opcoesForma(cards).map((f) => ({ v: f.valor, n: f.nome }));
   const soma = (t: string) => lista.filter((f) => f.tipo === t && !f.fim).reduce((s, f) => s + f.valor, 0);
 
   return (
@@ -86,7 +86,7 @@ export default async function Fixos({ searchParams }: { searchParams: Promise<{ 
         <table className="w-full text-sm">
           <thead className="text-left text-gray-500 border-b">
             <tr><th className="p-3">Dia</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th><th className="p-3">Categoria</th>
-              <th className="p-3">Forma</th><th className="p-3">Período</th><th className="p-3 text-right">Valor</th><th className="p-3"></th></tr>
+              <th className="p-3">Onde</th><th className="p-3">Período</th><th className="p-3 text-right">Valor</th><th className="p-3"></th></tr>
           </thead>
           <tbody className="divide-y">
             {lista.map((f) => (
@@ -95,7 +95,7 @@ export default async function Fixos({ searchParams }: { searchParams: Promise<{ 
                 <td className="p-3">{f.descricao}{f.obs && <div className="text-xs text-gray-400">{f.obs}</div>}</td>
                 <td className="p-3">{f.tipo}</td>
                 <td className="p-3">{f.categoria}</td>
-                <td className="p-3">{nomeForma[f.forma] ?? f.forma}</td>
+                <td className="p-3"><FormaPag forma={f.forma} cards={cards} /></td>
                 <td className="p-3 whitespace-nowrap">desde {mesBr(f.inicio)}{f.fim ? ` até ${mesBr(f.fim)}` : ""}</td>
                 <td className="p-3 text-right whitespace-nowrap">{brl(f.valor)}</td>
                 <td className="p-3 whitespace-nowrap">

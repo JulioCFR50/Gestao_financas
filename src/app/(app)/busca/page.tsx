@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { excluirLancamento, excluirParcelado } from "../acoes";
+import FormaPag from "@/components/FormaPag";
 import {
-  brl, buscar, cartoes, categorias, codigoCartao, FORMAS_FIXAS, lerMes, nomeCartao, TIPOS, type Filtros,
+  brl, buscar, cartoes, categorias, codigoCartao, lerMes, opcoesForma, TIPOS, type Filtros,
 } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +18,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<Fi
     de: sp.de ?? `${ano}-01-01`, ate: sp.ate ?? `${ano}-12-31`,
   };
   const [{ lanc, parc }, cats, cards] = await Promise.all([buscar(f), categorias(), cartoes()]);
-  const formas = [...FORMAS_FIXAS.map((x) => ({ v: x, n: x })), ...cards.map((c) => ({ v: codigoCartao(c.numero), n: nomeCartao(c) }))];
-  const nomeForma = Object.fromEntries(formas.map((x) => [x.v, x.n]));
+  const formas = opcoesForma(cards).map((x) => ({ v: x.valor, n: x.nome }));
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString();
   const voltar = `/busca?${qs}`;
 
@@ -80,7 +80,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<Fi
         <table className="w-full text-sm">
           <thead className="text-left text-gray-500 border-b">
             <tr><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th><th className="p-3">Categoria</th>
-              <th className="p-3">Forma</th><th className="p-3 text-right">Valor</th><th className="p-3"></th></tr>
+              <th className="p-3">Onde</th><th className="p-3 text-right">Valor</th><th className="p-3"></th></tr>
           </thead>
           <tbody className="divide-y">
             {lanc.map((l) => (
@@ -89,7 +89,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<Fi
                 <td className="p-3">{l.descricao}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
                 <td className="p-3">{l.tipo}</td>
                 <td className="p-3">{l.categoria}</td>
-                <td className="p-3">{nomeForma[l.forma] ?? l.forma}</td>
+                <td className="p-3"><FormaPag forma={l.forma} cards={cards} /></td>
                 <td className={`p-3 text-right whitespace-nowrap ${l.tipo === "Renda" ? "text-green-700" : ""}`}>{brl(l.valor)}</td>
                 <td className="p-3 whitespace-nowrap">
                   <Link href={`/lancamentos?editar=${l.id}&voltar=${encodeURIComponent(voltar)}`} className="mr-2" title="Editar">✏️</Link>
@@ -116,7 +116,7 @@ export default async function Busca({ searchParams }: { searchParams: Promise<Fi
                 <tr key={p.id}>
                   <td className="p-3 whitespace-nowrap">{dataBr(p.data)}</td>
                   <td className="p-3">{p.descricao}</td>
-                  <td className="p-3">{nomeForma[codigoCartao(p.cartao)]}</td>
+                  <td className="p-3"><FormaPag forma={codigoCartao(p.cartao)} cards={cards} /></td>
                   <td className="p-3">{p.parcelas}x de {brl(p.valor_total / p.parcelas)}</td>
                   <td className="p-3 text-right whitespace-nowrap">{brl(p.valor_total)}</td>
                   <td className="p-3 whitespace-nowrap">

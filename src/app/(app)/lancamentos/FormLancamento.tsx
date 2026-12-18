@@ -11,7 +11,7 @@ export type Inicial =
 type Props = {
   hoje: string;
   categorias: string[];
-  formas: { valor: string; nome: string }[];
+  formas: { valor: string; nome: string; grupo?: "conta" | "cartao" }[];
   cartoes: { valor: string; nome: string }[];
   metas: { id: number; nome: string }[];
   /** Quando preenchido, o formulário edita esse item em vez de criar um novo. */
@@ -77,9 +77,14 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes, meta
               <input name="valor" inputMode="decimal" className="campo" required placeholder="0,00" defaultValue={v ? brNum(v.valor) : ""} />
             </div>
             <div>
-              <label className="rotulo">Forma de pagamento</label>
+              <label className="rotulo">Forma / onde (de onde sai ou entra o dinheiro)</label>
               <select name="forma" className="campo" defaultValue={v?.forma}>
-                {formas.map((f) => <option key={f.valor} value={f.valor}>{f.nome}</option>)}
+                <optgroup label="Conta, Flash ou dinheiro">
+                  {formas.filter((f) => f.grupo !== "cartao").map((f) => <option key={f.valor} value={f.valor}>{f.nome}</option>)}
+                </optgroup>
+                <optgroup label="Cartão de crédito (entra na fatura)">
+                  {formas.filter((f) => f.grupo === "cartao").map((f) => <option key={f.valor} value={f.valor}>{f.nome}</option>)}
+                </optgroup>
               </select>
             </div>
           </div>
