@@ -107,6 +107,7 @@ npm run dev                  # http://localhost:3000
 ## Histórico de atualizações
 
 **18/12/2026**
+- Cadastro de **mais cartões** (Adicionar/Remover em Cartões) e app Android **1.5** com a lista de cartões vinda do site.
 - Importação da fatura do **Mercado Pago (PDF)**, com fechamento e vencimento lidos do arquivo.
 - **Cobranças** (“Comprei para”): vencimento pela fatura do cartão, aviso no painel 1 dia antes e no dia, botão de WhatsApp e “Recebi”.
 - **Lembrete por e-mail** diário às 6h (cron `/api/diario`, que também faz o backup aos domingos) via script do Google versão 3.

@@ -252,3 +252,31 @@ export async function alternarRecebido(form: FormData) {
   revalidatePath("/cobrancas");
   revalidatePath("/");
 }
+
+
+/** Cria mais um cartão (próximo número livre, até o Cartão 99). */
+export async function adicionarCartao(form: FormData) {
+  await exigirLogin();
+  const banco = String(form.get("banco") ?? "").trim().slice(0, 40);
+  const [r] = await q<{ n: number }>(`SELECT COALESCE(MAX(numero), 0) + 1 AS n FROM cartoes`);
+  if (r.n > 99) redirect(`/cartoes?erro=${encodeURIComponent("Limite de 99 cartões")}`);
+  const cores = ["#9327F0", "#E5484D", "#111827", "#0EA5E9", "#2563EB", "#F59E0B", "#10B981", "#DB2777", "#64748B"];
+  await q(`INSERT INTO cartoes (numero, banco, limite, fechamento, cor) VALUES ($1,$2,0,NULL,$3)`, [r.n, banco, cores[r.n % cores.length]]);
+  revalidatePath("/cartoes"); revalidatePath("/");
+  redirect(`/cartoes?ok=${encodeURIComponent(`Cartão ${String(r.n).padStart(2, "0")} criado${banco ? ` (${banco})` : ""}. Preencha limite, fechamento e vencimento.`)}#cartao-${r.n}`);
+}
+
+/** Remove um cartão — só se não tiver nenhum lançamento, compra parcelada ou fixo nele. */
+export async function removerCartao(form: FormData) {
+  await exigirLogin();
+  const numero = Number(form.get("numero"));
+  const codigo = `Cartão ${String(numero).padStart(2, "0")}`;
+  const [u] = await q<{ n: number }>(
+    `SELECT (SELECT COUNT(*) FROM lancamentos WHERE forma=$1) + (SELECT COUNT(*) FROM parcelados WHERE cartao=$2)
+          + (SELECT COUNT(*) FROM fixos WHERE forma=$1) AS n`, [codigo, numero]);
+  if (Number(u.n) > 0)
+    redirect(`/cartoes?erro=${encodeURIComponent(`${codigo} tem ${u.n} lançamento(s). Para liberar, apague ou mude esses lançamentos de cartão — ou só renomeie o cartão.`)}`);
+  await q(`DELETE FROM cartoes WHERE numero=$1`, [numero]);
+  revalidatePath("/cartoes"); revalidatePath("/");
+  redirect(`/cartoes?ok=${encodeURIComponent(`${codigo} removido.`)}`);
+}
