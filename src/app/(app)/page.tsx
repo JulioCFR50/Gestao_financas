@@ -6,6 +6,7 @@ import {
   brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, progressoGuia, projecaoVariaveis, saldosContas,
   rendaConfigurada, resumo,
 } from "@/lib/financas";
+import { statusBackup } from "@/lib/backup";
 
 type Alerta = { nivel: "perigo" | "atencao" | "info"; texto: string; link?: string };
 
@@ -39,8 +40,8 @@ function Kpi({ titulo, valor, cor, icone, dica }: { titulo: string; valor: numbe
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar, saldos] = await Promise.all([
-    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(), saldosContas(),
+  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar, saldos, bk] = await Promise.all([
+    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(), saldosContas(), statusBackup(),
   ]);
   const guiaOculto = jar.get("guia")?.value === "oculto";
   const feitos = passos.filter((p) => p.feito).length;
@@ -53,6 +54,11 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   const diaHoje = Number(hojeTxt.slice(8, 10));
   const mesTxt = chaveMes(ano, mes);
   const alertas: Alerta[] = [];
+  // backup: avisa se não houve nenhum (automático com sucesso ou baixado) nos últimos 14 dias
+  const ultBackup = Math.max(bk.auto?.ok ? Date.parse(bk.auto.quando) : 0, bk.baixado ? Date.parse(bk.baixado) : 0);
+  if (bk.auto && !bk.auto.ok) alertas.push({ nivel: "atencao", texto: `O backup automático falhou: ${bk.auto.msg}`, link: "/backup" });
+  else if (Date.now() - ultBackup > 14 * 86400000)
+    alertas.push({ nivel: "info", texto: ultBackup ? "Faz mais de 2 semanas sem backup dos seus dados." : "Você ainda não tem backup dos seus dados.", link: "/backup" });
   for (const c of r.faturas) {
     if (c.limite > 0 && c.fatura >= c.limite) alertas.push({ nivel: "perigo", texto: `${c.banco || codigoCartao(c.numero)}: fatura de ${brl(c.fatura)} passou do limite de ${brl(c.limite)}.` });
     else if (c.limite > 0 && c.usoPct >= 80) alertas.push({ nivel: "atencao", texto: `${c.banco || codigoCartao(c.numero)}: ${c.usoPct.toFixed(0)}% do limite já usado nesta fatura.` });

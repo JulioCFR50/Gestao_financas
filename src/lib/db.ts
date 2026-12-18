@@ -209,6 +209,8 @@ async function criar() {
     resumo JSONB,
     conteudo TEXT NOT NULL,
     criado_em TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  // quando o PDF já foi copiado para o backup no Google Drive
+  await s.query(`ALTER TABLE documentos ADD COLUMN IF NOT EXISTS enviado_backup TIMESTAMPTZ`);
   // Fixo que cai no "N-ésimo dia útil" (ex.: salário no 5º dia útil)
   await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS dia_util INT`);
   // Valor que realmente entrou/saiu naquele mês (vem da importação do extrato)

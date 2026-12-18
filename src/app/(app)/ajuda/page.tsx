@@ -15,6 +15,7 @@ const SECOES: { id: string; titulo: string }[] = [
   { id: "metas", titulo: "Metas e Patrimônio" },
   { id: "busca", titulo: "Buscar e Excel" },
   { id: "documentos", titulo: "Documentos" },
+  { id: "backup", titulo: "Backup" },
   { id: "celular", titulo: "No celular" },
   { id: "tipos", titulo: "Tipos e palavras" },
   { id: "duvidas", titulo: "Dúvidas comuns" },
@@ -138,6 +139,11 @@ export default function Ajuda() {
       <Secao id="documentos" titulo="📎 Documentos (contracheques guardados)" link="/documentos">
         <p>Cada contracheque em PDF que você importa fica <b>guardado sozinho</b>, no mês de competência dele, protegido pela sua senha. Em Documentos você abre (👁️), baixa (⬇️) ou exclui cada arquivo, e pode guardar outros: informe de rendimentos, comprovantes, fotos (PDF, JPG ou PNG, até 5 MB).</p>
         <p>Em Lançamentos, os fixos “Salário” e “Adiantamento” mostram um <b>📎 contracheque</b> que abre o PDF daquele mês. O mesmo arquivo enviado duas vezes não é guardado em dobro.</p>
+      </Secao>
+
+      <Secao id="backup" titulo="💾 Backup" link="/backup">
+        <p>Cópia de todos os seus dados. <b>Automático:</b> depois de configurado uma vez, todo domingo às 6h o site manda uma cópia para a pasta “Gestão Julio - Backups” do seu Google Drive (guarda as 12 últimas, e os PDFs dos Documentos também). <b>Manual:</b> “Baixar backup agora” gera um arquivo .json no seu aparelho.</p>
+        <p><b>Restaurar</b> troca todos os dados atuais pelos do arquivo (pede para digitar RESTAURAR; se der erro, nada muda). O painel avisa quando faz mais de 2 semanas sem backup.</p>
       </Secao>
 
       <Secao id="celular" titulo="📱 No celular">

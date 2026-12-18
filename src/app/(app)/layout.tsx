@@ -25,6 +25,7 @@ const MENU = [
   { href: "/cartoes", txt: "💳 Cartões" },
   { href: "/categorias", txt: "🏷️ Categorias" },
   { href: "/documentos", txt: "📎 Documentos" },
+  { href: "/backup", txt: "💾 Backup" },
   { href: "/ajuda", txt: "❓ Ajuda" },
 ];
 
