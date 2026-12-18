@@ -24,3 +24,10 @@ body { background: #eef0f5; color: #1d2430; }
   /* no celular a explicação abre como uma faixa fixa embaixo da tela, sem sair pela lateral */
   .dica > div, .dica.direita > div { position: fixed; left: 12px; right: 12px; bottom: 16px; top: auto; width: auto; font-size: 14px; padding: 12px 14px; }
 }
+
+/* com a barra do topo fixa, os links para "#seção" param logo abaixo dela */
+html { scroll-padding-top: 8rem; }
+@media (max-width: 767px) { html { scroll-padding-top: 6.5rem; } }
+/* faixa do menu no celular: rola para o lado sem mostrar a barra de rolagem */
+.menu-topo { scrollbar-width: none; }
+.menu-topo::-webkit-scrollbar { display: none; }
