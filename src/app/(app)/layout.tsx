@@ -3,6 +3,7 @@ import { exigirLogin, encerrarSessao } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import InstalarApp from "@/components/InstalarApp";
 import FecharDicas from "@/components/FecharDicas";
+import MenuTopo from "@/components/MenuTopo";
 
 export const dynamic = "force-dynamic";
 
@@ -33,19 +34,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   await exigirLogin();
   return (
     <div className="min-h-screen">
-      <header className="bg-[#141a24] text-white">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-          <span className="font-bold text-lg">📈 Gestão Julio Cesar</span>
-          <nav className="flex flex-wrap gap-1 text-sm">
-            {MENU.map((m) => (
-              <Link key={m.href} href={m.href} className="px-3 py-1.5 rounded-lg hover:bg-white/10">{m.txt}</Link>
-            ))}
-          </nav>
-          <div className="ml-auto"><InstalarApp /></div>
-          <Link href="/seguranca" className="text-sm text-white/70 hover:text-white" title="Segurança: aparelhos conectados e tentativas de login">🔒</Link>
-          <form action={sair}>
-            <button className="text-sm text-white/70 hover:text-white">Sair</button>
-          </form>
+      {/* barra preta fixa no topo: continua visível ao rolar a tela */}
+      <header className="sticky top-0 z-40 bg-[#141a24] text-white shadow-[0_2px_10px_rgba(0,0,0,.25)]">
+        <div className="max-w-6xl mx-auto px-4 pt-2.5 pb-2 space-y-2">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="font-bold text-lg whitespace-nowrap">📈 Gestão Julio Cesar</Link>
+            <div className="ml-auto"><InstalarApp /></div>
+            <Link href="/seguranca" className="text-sm text-white/70 hover:text-white" title="Segurança: aparelhos conectados e tentativas de login">🔒</Link>
+            <form action={sair}>
+              <button className="text-sm text-white/70 hover:text-white">Sair</button>
+            </form>
+          </div>
+          <MenuTopo itens={MENU} />
         </div>
       </header>
       <main className="max-w-6xl mx-auto p-4">{children}</main>
