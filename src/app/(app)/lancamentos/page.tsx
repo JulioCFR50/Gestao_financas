@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function Lancamentos({ searchParams }: {
-  searchParams: Promise<{ m?: string; ok?: string; erro?: string; editar?: string; editarParc?: string; voltar?: string }>;
+  searchParams: Promise<{ m?: string; ok?: string; erro?: string; editar?: string; editarParc?: string; voltar?: string; onde?: string }>;
 }) {
   const sp = await searchParams;
   // Item em edição (pode vir da própria lista ou da busca)
@@ -38,18 +38,42 @@ export default async function Lancamentos({ searchParams }: {
     .filter((l) => l.tipo !== "Renda" && f(l.forma)).reduce((t, l) => t + l.valor, 0);
   const deCartao = saiu((x) => /^Cartão/.test(x)) + parc.reduce((t, p) => t + p.valor_parcela, 0);
   const resumoOnde = [
-    { icone: "💳", nome: "Cartões de crédito", valor: deCartao, cor: "#374151" },
-    { icone: "🏦", nome: "Conta Bradesco (Pix/Débito)", valor: saiu((x) => x === "Pix" || x === "Débito"), cor: "#cc092f" },
-    { icone: "🍽️", nome: "Flash (vale-alimentação)", valor: saiu((x) => x === "Vale-alimentação"), cor: "#ea580c" },
-    { icone: "💵", nome: "Dinheiro", valor: saiu((x) => x === "Dinheiro"), cor: "#15803d" },
+    { chave: "cartoes", icone: "💳", nome: "Cartões de crédito", valor: deCartao, cor: "#374151" },
+    { chave: "bradesco", icone: "🏦", nome: "Conta Bradesco (Pix/Débito)", valor: saiu((x) => x === "Pix" || x === "Débito"), cor: "#cc092f" },
+    { chave: "flash", icone: "🍽️", nome: "Flash (vale-alimentação)", valor: saiu((x) => x === "Vale-alimentação"), cor: "#ea580c" },
+    { chave: "dinheiro", icone: "💵", nome: "Dinheiro", valor: saiu((x) => x === "Dinheiro"), cor: "#15803d" },
   ];
+
+  // ---- filtro "Onde": todos, um grupo (cartões, Bradesco, Flash, dinheiro) ou um cartão específico
+  const codigos = cards.map((c) => codigoCartao(c.numero));
+  const onde = sp.onde && (["cartoes", "bradesco", "flash", "dinheiro"].includes(sp.onde) || codigos.includes(sp.onde)) ? sp.onde : "";
+  const bate = (forma: string) => !onde
+    || (onde === "cartoes" && /^Cartão/.test(forma))
+    || (onde === "bradesco" && (forma === "Pix" || forma === "Débito"))
+    || (onde === "flash" && forma === "Vale-alimentação")
+    || (onde === "dinheiro" && forma === "Dinheiro")
+    || forma === onde;
+  const lancF = lanc.filter((l) => bate(l.forma));
+  const fixosF = fixosMes.filter((f) => bate(f.forma));
+  const parcF = parc.filter((p) => bate(codigoCartao(p.cartao)));
+  const mostraParcelas = !onde || onde === "cartoes" || codigos.includes(onde);
+  const link = (o: string, extra = "") => `/lancamentos?m=${chaveMes(ano, mes)}${o ? `&onde=${encodeURIComponent(o)}` : ""}${extra}`;
+  const filtros = [
+    { v: "", n: "Todos", cor: "#6b7280" },
+    ...resumoOnde.map((x) => ({ v: x.chave, n: `${x.icone} ${x.chave === "cartoes" ? "Todos os cartões" : x.chave === "bradesco" ? "Bradesco" : x.chave === "flash" ? "Flash" : "Dinheiro"}`, cor: x.cor })),
+    ...cards.filter((c) => c.banco).map((c) => ({ v: codigoCartao(c.numero), n: `💳 ${c.banco}`, cor: c.cor || "#374151" })),
+  ];
+  const nomeFiltro = filtros.find((x) => x.v === onde)?.n ?? "";
+  const totalSaidas = [...lancF, ...fixosF].filter((l) => l.tipo !== "Renda").reduce((t, l) => t + l.valor, 0)
+    + (mostraParcelas ? parcF.reduce((t, p) => t + p.valor_parcela, 0) : 0);
+  const totalEntradas = [...lancF, ...fixosF].filter((l) => l.tipo === "Renda").reduce((t, l) => t + l.valor, 0);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Link href={`/lancamentos?m=${mesVizinho(ano, mes, -1)}`} className="btn-sec">◀</Link>
+        <Link href={`/lancamentos?m=${mesVizinho(ano, mes, -1)}${onde ? `&onde=${encodeURIComponent(onde)}` : ""}`} className="btn-sec">◀</Link>
         <h1 className="text-2xl font-bold flex-1 text-center">Lançamentos · {MESES[mes - 1]} {ano}</h1>
-        <Link href={`/lancamentos?m=${mesVizinho(ano, mes, 1)}`} className="btn-sec">▶</Link>
+        <Link href={`/lancamentos?m=${mesVizinho(ano, mes, 1)}${onde ? `&onde=${encodeURIComponent(onde)}` : ""}`} className="btn-sec">▶</Link>
       </div>
 
       <section className="card p-3">
@@ -57,10 +81,12 @@ export default async function Lancamentos({ searchParams }: {
           <Dica>A coluna <b>Onde</b> de cada lançamento mostra de onde saiu (ou entrou) o dinheiro: <b>💳 nome do cartão</b> = cartão de crédito (entra na fatura); <b>🏦 Bradesco</b> = conta corrente, por Pix ou débito; <b>🍽️ Flash</b> = vale-alimentação da empresa; <b>💵 Dinheiro</b> = em espécie. Você escolhe isso no campo “Forma / onde” ao lançar.</Dica></div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {resumoOnde.map((r) => (
-            <div key={r.nome} className="rounded-xl border p-2.5" style={{ borderLeft: `4px solid ${r.cor}` }}>
+            <Link key={r.nome} href={link(onde === r.chave ? "" : r.chave) + "#lista"} title="Mostrar só estes lançamentos"
+              className={`rounded-xl border p-2.5 hover:bg-gray-50 ${onde === r.chave ? "ring-2 ring-offset-1" : ""}`}
+              style={{ borderLeft: `4px solid ${r.cor}`, ...(onde === r.chave ? { ["--tw-ring-color" as string]: r.cor } : {}) }}>
               <div className="text-xs text-gray-500">{r.icone} {r.nome}</div>
               <div className="font-semibold">{brl(r.valor)}</div>
-            </div>
+            </Link>
           ))}
         </div>
       </section>
@@ -69,12 +95,32 @@ export default async function Lancamentos({ searchParams }: {
       {sp.erro && <p className="card p-3 text-red-700">⚠️ {sp.erro}</p>}
 
       <FormLancamento key={inicial ? `${inicial.modo}-${inicial.id}` : "novo"} inicial={inicial}
-        voltar={sp.voltar} cancelarHref={sp.voltar || `/lancamentos?m=${chaveMes(ano, mes)}`}
+        voltar={sp.voltar} cancelarHref={sp.voltar || link(onde)}
         hoje={hoje} categorias={cats.map((c) => c.nome)} formas={formas}
         cartoes={cards.map((c) => ({ valor: codigoCartao(c.numero), nome: nomeCartao(c) }))}
         metas={listaMetas.map((m) => ({ id: m.id, nome: m.nome }))} />
 
-      {fixosMes.length > 0 && (
+      <section id="lista" className="card p-3 scroll-mt-4">
+        <div className="text-xs text-gray-500 mb-2">🔎 Filtrar por onde</div>
+        <div className="flex flex-wrap gap-2">
+          {filtros.map((x) => (
+            <Link key={x.v || "todos"} href={link(x.v) + "#lista"}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border ${onde === x.v ? "text-white border-transparent" : "bg-white hover:bg-gray-50"}`}
+              style={onde === x.v ? { background: x.cor } : undefined}>
+              {x.v && onde !== x.v && <span className="w-2.5 h-2.5 rounded-full" style={{ background: x.cor }} />}{x.n}
+            </Link>
+          ))}
+        </div>
+        {onde && (
+          <p className="mt-2 text-sm">
+            Mostrando só <b>{nomeFiltro}</b>: {lancF.length + fixosF.length + (mostraParcelas ? parcF.length : 0)} item(ns) ·
+            saídas <b className="text-red-700">{brl(totalSaidas)}</b>{totalEntradas > 0 && <> · entradas <b className="text-green-700">{brl(totalEntradas)}</b></>}
+            {" "}<Link href={link("") + "#lista"} className="underline text-gray-500">limpar filtro</Link>
+          </p>
+        )}
+      </section>
+
+      {fixosF.length > 0 && (
         <div className="card overflow-x-auto">
           <div className="flex justify-between items-center p-3 pb-0">
             <h2 className="font-semibold">🔁 Fixos deste mês</h2>
@@ -86,7 +132,7 @@ export default async function Lancamentos({ searchParams }: {
                 <th className="p-3">Onde</th><th className="p-3 text-right">Valor</th><th className="p-3">Pago</th></tr>
             </thead>
             <tbody className="divide-y">
-              {fixosMes.map((f) => (
+              {fixosF.map((f) => (
                 <tr key={f.id}>
                   <td className="p-3">{f.data.slice(8, 10)}</td>
                   <td className="p-3">{f.descricao}</td>
@@ -117,7 +163,7 @@ export default async function Lancamentos({ searchParams }: {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {lanc.map((l) => (
+            {lancF.map((l) => (
               <tr key={l.id}>
                 <td className="p-3">{l.data.slice(8, 10)}</td>
                 <td className="p-3">{l.descricao}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
@@ -130,18 +176,18 @@ export default async function Lancamentos({ searchParams }: {
                     <button title="Marcar/desmarcar">{l.pago ? "✅" : "⬜"}</button></form>
                 </td>
                 <td className="p-3 whitespace-nowrap">
-                  <Link href={`/lancamentos?m=${chaveMes(ano, mes)}&editar=${l.id}`} className="mr-2" title="Editar">✏️</Link>
+                  <Link href={link(onde, `&editar=${l.id}`)} className="mr-2" title="Editar">✏️</Link>
                   <form action={excluirLancamento} className="inline"><input type="hidden" name="id" value={l.id} />
                     <button className="text-red-600" title="Excluir">🗑️</button></form>
                 </td>
               </tr>
             ))}
-            {lanc.length === 0 && <tr><td colSpan={8} className="p-3 text-gray-500">Nenhum lançamento neste mês.</td></tr>}
+            {lancF.length === 0 && <tr><td colSpan={8} className="p-3 text-gray-500">{onde ? `Nenhum lançamento em ${nomeFiltro} neste mês.` : "Nenhum lançamento neste mês."}</td></tr>}
           </tbody>
         </table>
       </div>
 
-      <div className="card overflow-x-auto">
+      {mostraParcelas && <div className="card overflow-x-auto">
         <h2 className="font-semibold p-3 pb-0">💳 Parcelas deste mês</h2>
         <table className="w-full text-sm">
           <thead className="text-left text-gray-500 border-b">
@@ -149,7 +195,7 @@ export default async function Lancamentos({ searchParams }: {
               <th className="p-3 text-right">Valor parcela</th><th className="p-3 text-right">Total</th><th className="p-3"></th></tr>
           </thead>
           <tbody className="divide-y">
-            {parc.map((p) => (
+            {parcF.map((p) => (
               <tr key={p.id}>
                 <td className="p-3">{p.descricao}<div className="text-xs text-gray-400">compra em {p.data.split("-").reverse().join("/")}</div></td>
                 <td className="p-3"><FormaPag forma={codigoCartao(p.cartao)} cards={cards} /></td>
@@ -157,16 +203,16 @@ export default async function Lancamentos({ searchParams }: {
                 <td className="p-3 text-right">{brl(p.valor_parcela)}</td>
                 <td className="p-3 text-right">{brl(p.valor_total)}</td>
                 <td className="p-3 whitespace-nowrap">
-                  <Link href={`/lancamentos?m=${chaveMes(ano, mes)}&editarParc=${p.id}`} className="mr-2" title="Editar a compra">✏️</Link>
+                  <Link href={link(onde, `&editarParc=${p.id}`)} className="mr-2" title="Editar a compra">✏️</Link>
                   <form action={excluirParcelado} className="inline"><input type="hidden" name="id" value={p.id} />
                     <button className="text-red-600" title="Excluir a compra inteira (todas as parcelas)">🗑️</button></form>
                 </td>
               </tr>
             ))}
-            {parc.length === 0 && <tr><td colSpan={6} className="p-3 text-gray-500">Nenhuma parcela neste mês.</td></tr>}
+            {parcF.length === 0 && <tr><td colSpan={6} className="p-3 text-gray-500">Nenhuma parcela neste mês.</td></tr>}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }

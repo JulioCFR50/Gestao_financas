@@ -81,6 +81,7 @@ export default function Ajuda() {
           <li><b>Compra no cartão:</b> entra na fatura conforme o dia de fechamento do cartão.</li>
           <li><b>Fixos do mês</b> aparecem na mesma tela: é ali que você marca “pago/recebido” mês a mês.</li>
           <li><b>Coluna “Onde”:</b> 💳 nome do cartão = cartão de crédito (vai para a fatura) · 🏦 Bradesco = conta corrente, por Pix ou débito · 🍽️ Flash = vale-alimentação da empresa · 💵 Dinheiro = em espécie. No topo da tela aparece quanto saiu de cada lugar no mês.</li>
+          <li><b>Filtrar por onde:</b> toque em “🏦 Bradesco”, “🍽️ Flash”, “💳 Todos os cartões” ou no nome de um cartão para ver só aqueles lançamentos, com o total. Os quadros do topo também filtram. O filtro continua ao trocar de mês; “limpar filtro” volta a mostrar tudo.</li>
           <li>✏️ edita, 🗑️ exclui. Lançamentos importados guardam o texto original do banco nas observações.</li>
         </ul>
       </Secao>
