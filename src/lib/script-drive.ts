@@ -1,5 +1,5 @@
-/** Código do Google Apps Script que recebe o backup e guarda no Google Drive do usuário (versão 2). */
-export const SCRIPT_DRIVE = `// Gestão Julio — recebe o backup semanal do site e guarda no seu Google Drive. (versão 2)
+/** Código do Google Apps Script que recebe o backup e guarda no Google Drive do usuário (versão 3). */
+export const SCRIPT_DRIVE = `// Gestão Julio — recebe o backup semanal do site e guarda no seu Google Drive e manda os lembretes de cobrança por e-mail. (versão 3)
 // 1) Troque o texto abaixo pelo MESMO valor de BACKUP_SEGREDO que você colocou na Vercel.
 const SEGREDO = 'COLE_AQUI_O_BACKUP_SEGREDO';
 const PASTA = 'Gestão Julio - Backups';
@@ -17,15 +17,24 @@ function doPost(e) {
       // planilha Excel e relatório PDF: fica só a versão mais recente
       raiz.createFile(Utilities.newBlob(Utilities.base64Decode(d.base64), d.mime, d.nome));
       limpar(raiz, d.prefixo, d.manter || 1);
+    } else if (d.tipo === 'email') {
+      // lembrete de cobrança: vai para o seu próprio Gmail
+      MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: d.assunto, htmlBody: d.html, body: d.texto || '' });
     } else if (d.tipo === 'documento') {
       const docs = pasta('Documentos', raiz);
       if (!docs.getFilesByName(d.nome).hasNext())
         docs.createFile(Utilities.newBlob(Utilities.base64Decode(d.base64), d.mime, d.nome));
     }
-    return resposta({ ok: true, versao: 2 });
+    return resposta({ ok: true, versao: 3 });
   } catch (err) {
     return resposta({ ok: false, erro: String(err) });
   }
+}
+
+// Rode esta função UMA vez no editor (botão Executar) para autorizar o envio de e-mails.
+function autorizarEmail() {
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Gestão Julio: lembretes por e-mail ativados',
+    'Pronto! Os lembretes de cobrança vão chegar neste e-mail um dia antes do vencimento do cartão.');
 }
 
 function pasta(nome, dentro) {

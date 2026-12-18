@@ -139,7 +139,7 @@ export default function Ajuda() {
 
       <Secao id="cobrancas" titulo="🤝 Cobranças (comprei para outra pessoa)" link="/cobrancas">
         <p>Comprou algo no seu cartão para um amigo? Ao lançar (à vista ou parcelado), preencha <b>“🤝 Comprei para outra pessoa?”</b> com o nome dele. Cada parcela aparece em Cobranças com o dia em que a <b>fatura do cartão vence</b> (cadastre o dia de vencimento em Cartões).</p>
-        <p>O painel avisa <b>um dia antes</b> e <b>no dia</b> do vencimento (“Amanhã vence a fatura do Hiper Card: cobre João — R$ 120”) e mostra em vermelho quem já passou do prazo. Em Cobranças, o botão <b>📲 Cobrar no WhatsApp</b> abre a mensagem pronta com as parcelas e o total; quando a pessoa pagar, toque em <b>✅ Recebi</b>.</p>
+        <p>O painel avisa <b>um dia antes</b> e <b>no dia</b> do vencimento (“Amanhã vence a fatura do Hiper Card: cobre João — R$ 120”) e mostra em vermelho quem já passou do prazo. Também chega um <b>e-mail no seu Gmail</b> às 6h do dia anterior e do dia do vencimento (atrasados: a cada 3 dias). Em Cobranças, o botão <b>📲 Cobrar no WhatsApp</b> abre a mensagem pronta com as parcelas e o total; quando a pessoa pagar, toque em <b>✅ Recebi</b>.</p>
       </Secao>
 
       <Secao id="documentos" titulo="📎 Documentos (contracheques guardados)" link="/documentos">

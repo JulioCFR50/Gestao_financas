@@ -10,7 +10,7 @@ import { hojeSP } from "./datas";
 const TABELAS = ["cartoes", "categorias", "config", "metas", "fixos", "fixos_pagos", "lancamentos", "parcelados", "terceiros_recebidos",
   "orcamentos", "regras_categoria", "patrimonio", "saldos"] as const;
 /** Chaves de config que são deste site em funcionamento e não voltam num restore. */
-const CONFIG_LOCAL = ["sessao_versao", "backup_ultimo", "backup_baixado", "esquema_versao"];
+const CONFIG_LOCAL = ["sessao_versao", "backup_ultimo", "backup_baixado", "esquema_versao", "lembrete_dia", "lembrete_ultimo"];
 
 export type Backup = {
   app: "gestao-julio"; versao: 1; gerado_em: string;
@@ -83,7 +83,7 @@ async function registrar(ok: boolean, msg: string) {
 /** Quantas cópias o Drive guarda de cada tipo (as mais antigas vão para a lixeira). */
 export const MANTER = { dados: 4, excel: 1, pdf: 1 };
 
-async function postar(url: string, corpo: object): Promise<any> {
+export async function postar(url: string, corpo: object): Promise<any> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), redirect: "follow" });
   const txt = await r.text();
   let j: any = null;

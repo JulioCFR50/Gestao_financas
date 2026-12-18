@@ -5,17 +5,20 @@ import { brl } from "@/lib/financas";
 import { hojeSP } from "@/lib/datas";
 import { diasAte, listarCobrancas, mensagemCobranca, quandoVence, type Cobranca } from "@/lib/cobrancas";
 import { alternarRecebido } from "../acoes";
+import { statusLembretes } from "@/lib/lembretes";
+import { testarLembrete } from "./acoes";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Cobranças · Gestão Julio Cesar" };
 
 const dataBr = (d: string) => d.split("-").reverse().join("/");
 
-export default async function Cobrancas({ searchParams }: { searchParams: Promise<{ ver?: string }> }) {
+export default async function Cobrancas({ searchParams }: { searchParams: Promise<{ ver?: string; ok?: string; erro?: string }> }) {
   const sp = await searchParams;
   const ver = sp.ver === "recebidos" || sp.ver === "todos" ? sp.ver : "pendentes";
   const hoje = hojeSP();
-  const todas = await listarCobrancas();
+  const [todas, lembrete] = await Promise.all([listarCobrancas(), statusLembretes()]);
+  const emailConfigurado = Boolean(process.env.BACKUP_URL && process.env.BACKUP_SEGREDO);
   const lista = todas.filter((c) => (ver === "pendentes" ? !c.recebido : ver === "recebidos" ? c.recebido : true));
   const pendentes = todas.filter((c) => !c.recebido);
   const pessoas = [...new Set(lista.map((c) => c.pessoa))].sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -37,6 +40,19 @@ export default async function Cobrancas({ searchParams }: { searchParams: Promis
         <div className="card p-3"><div className="text-xs text-gray-500">Vencido, sem pagar</div><div className={`text-xl font-bold ${atrasado > 0 ? "text-red-700" : ""}`}>{brl(atrasado)}</div></div>
         <div className="card p-3 col-span-2 md:col-span-1"><div className="text-xs text-gray-500">Pessoas com valor em aberto</div><div className="text-xl font-bold">{new Set(pendentes.map((c) => c.pessoa)).size}</div></div>
       </section>
+
+      {sp.ok && <p className="card p-3 text-green-700">✅ {sp.ok}</p>}
+      {sp.erro && <p className="card p-3 text-red-700">⚠️ {sp.erro}</p>}
+
+      <details className="card p-3 text-sm">
+        <summary className="cursor-pointer select-none">📧 Lembrete por e-mail: {!emailConfigurado ? <span className="text-amber-700">configure o backup no Google Drive primeiro</span>
+          : lembrete ? <span className={lembrete.ok ? "text-green-700" : "text-red-700"}>{lembrete.msg}</span> : "ativo (o primeiro sai amanhã às 6h)"}</summary>
+        <div className="mt-2 space-y-2 text-gray-700">
+          <p>Todo dia às 6h o site confere as cobranças e, se alguma vence <b>amanhã</b> ou <b>hoje</b> (ou já venceu — lembra a cada 3 dias), manda um e-mail para o seu Gmail com as pessoas, os valores e o botão de cobrar no WhatsApp.</p>
+          {emailConfigurado && <form action={testarLembrete}><button className="btn-sec">📧 Enviar um e-mail de teste agora</button></form>}
+          {lembrete?.msg.includes("versão 3") && <p className="text-amber-800">O script do Google precisa ser atualizado para a versão 3 (que envia e-mails).</p>}
+        </div>
+      </details>
 
       {semVencimento.length > 0 && (
         <p className="card p-3 text-sm bg-amber-50 border border-amber-200">⚠️ Cadastre o <b>dia de vencimento</b> de {semVencimento.map((c) => c.banco || `Cartão ${c.numero}`).join(", ")} em{" "}

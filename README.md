@@ -51,7 +51,7 @@ As tabelas são criadas automaticamente na primeira vez que o site abre, já com
 - **Buscar** — procura por texto, tipo, categoria, forma/cartão e período, com totais; editar e excluir direto dos resultados.
 - **Importar** — envia a fatura do Itaú/Credicard (.xlsx), extratos do Bradesco e do Flash (.csv), um extrato .ofx ou o contracheque (.pdf — confirma os fixos de salário no 5º dia útil e adiantamento no dia 20 com o valor real); prévia editável com categoria sugerida,
   detecção de duplicados e parcelas colocadas exatamente nas faturas que o banco informou. O site lembra as categorias escolhidas.
-- **Cobranças** — compras feitas para outras pessoas (campo “Comprei para”), com vencimento pela fatura do cartão, aviso no painel 1 dia antes, botão de cobrança no WhatsApp e controle de recebido.
+- **Cobranças** — compras feitas para outras pessoas (campo “Comprei para”), com vencimento pela fatura do cartão, aviso no painel 1 dia antes, botão de cobrança no WhatsApp e controle de recebido; lembrete por e-mail (cron diário /api/diario às 6h, via o script do Google versão 3, que também faz o backup aos domingos).
 - **Documentos** — guarda os PDFs dos contracheques (automático ao importar) e outros arquivos, por mês de competência, no próprio banco de dados.
 - **Backup** — download do backup completo (.json), restauração e backup automático semanal no Google Drive (cron da Vercel + Apps Script; variáveis BACKUP_URL, BACKUP_SEGREDO e CRON_SECRET).
 - **Segurança** (🔒 no topo) — bloqueio de 15 min após 5 senhas erradas, histórico de tentativas de login e botão para desconectar todos os outros aparelhos.
