@@ -103,3 +103,20 @@ npm install
 cp .env.example .env.local   # preencha DATABASE_URL e as senhas
 npm run dev                  # http://localhost:3000
 ```
+
+## Histórico de atualizações
+
+**18/12/2026**
+- Importação da fatura do **Mercado Pago (PDF)**, com fechamento e vencimento lidos do arquivo.
+- **Cobranças** (“Comprei para”): vencimento pela fatura do cartão, aviso no painel 1 dia antes e no dia, botão de WhatsApp e “Recebi”.
+- **Lembrete por e-mail** diário às 6h (cron `/api/diario`, que também faz o backup aos domingos) via script do Google versão 3.
+- **App Android 1.4**: campo “Comprei para”, formas vindas do site (Vale-alimentação/Flash), token no cabeçalho `X-App-Token`.
+- Cartões com **dia de vencimento**.
+- Backup no Google Drive com **Excel e relatório PDF**, e limpeza das cópias antigas; botão de relatório PDF.
+- **Segurança**: bloqueio por tentativas, histórico de login, desconectar aparelhos, importação em transação, cabeçalhos de segurança, versão do esquema do banco (partida mais rápida).
+- **Saldo das contas** (Bradesco/Flash) pelo extrato, coluna/filtro **“Onde”** em Lançamentos, barra do topo fixa.
+- Correções: valor do contracheque preservado ao desmarcar “pago”; prazo das metas no fuso de Brasília; vencimento de cobranças em cartões sem fechamento.
+
+**17/12/2026**
+- Importação: faturas Itaú e Porto Seguro (.xlsx), extratos Bradesco e Flash (.csv), contracheque (.pdf).
+- Fixos no Nº dia útil; Documentos (PDF dos contracheques); Ajuda, dicas ⓘ e primeiros passos.
