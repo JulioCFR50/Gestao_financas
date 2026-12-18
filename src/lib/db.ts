@@ -164,6 +164,18 @@ async function criar() {
     mes TEXT NOT NULL,
     PRIMARY KEY (fixo_id, mes)
   )`);
+  // Arquivos guardados (contracheques, informes…). Conteúdo em base64 para funcionar igual no Neon e no Postgres local.
+  await s.query(`CREATE TABLE IF NOT EXISTS documentos (
+    id SERIAL PRIMARY KEY,
+    tipo TEXT NOT NULL DEFAULT 'Contracheque',
+    competencia TEXT,                 -- AAAA-MM
+    nome TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    tamanho INT NOT NULL,
+    hash TEXT NOT NULL UNIQUE,        -- sha256: o mesmo arquivo não é guardado duas vezes
+    resumo JSONB,
+    conteudo TEXT NOT NULL,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now())`);
   // Fixo que cai no "N-ésimo dia útil" (ex.: salário no 5º dia útil)
   await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS dia_util INT`);
   // Valor que realmente entrou/saiu naquele mês (vem da importação do extrato)

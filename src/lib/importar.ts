@@ -40,6 +40,8 @@ export type InfoFatura = {
   fechamentoCadastrado?: number | null;
   /** Resumo do contracheque, quando o arquivo é o recibo de pagamento */
   contracheque?: Contracheque;
+  /** PDF do contracheque guardado em Documentos */
+  documento?: { id: number; novo: boolean };
 };
 
 const MESES_NOME = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -305,9 +307,10 @@ export function lerContracheque(texto: string): Contracheque {
   };
 }
 
-async function textoDoPdf(buf: ArrayBuffer) {
+export async function textoDoPdf(buf: ArrayBuffer) {
   const { extractText, getDocumentProxy } = await import("unpdf");
-  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  // cópia: o leitor de PDF "consome" o buffer, e o original ainda é usado para guardar o arquivo
+  const pdf = await getDocumentProxy(new Uint8Array(buf.slice(0)));
   const { text } = await extractText(pdf, { mergePages: true });
   return text;
 }

@@ -24,6 +24,7 @@ const MENU = [
   { href: "/patrimonio", txt: "💰 Patrimônio" },
   { href: "/cartoes", txt: "💳 Cartões" },
   { href: "/categorias", txt: "🏷️ Categorias" },
+  { href: "/documentos", txt: "📎 Documentos" },
   { href: "/ajuda", txt: "❓ Ajuda" },
 ];
 

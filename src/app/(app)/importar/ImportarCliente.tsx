@@ -113,6 +113,11 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
                 {previa.info.contracheque.empresa && <> · {previa.info.contracheque.empresa}</>}</p>
               <p className="text-gray-700">Bruto {brl(previa.info.contracheque.bruto)} − descontos {brl(previa.info.contracheque.descontos)}{" "}
                 (o adiantamento de {brl(previa.info.contracheque.adiantamento)} já está nos descontos) = líquido <b>{brl(previa.info.contracheque.liquido)}</b>.</p>
+              {previa.info.documento && (
+                <p className="text-green-800">📎 PDF {previa.info.documento.novo ? "guardado" : "já estava guardado"} em{" "}
+                  <a href="/documentos" className="underline">Documentos</a> (mês de competência {previa.info.contracheque.competencia.split("-").reverse().join("/")}).{" "}
+                  <a href={`/api/documentos/${previa.info.documento.id}`} target="_blank" className="underline">abrir</a></p>
+              )}
               <p className="text-xs text-gray-600">O adiantamento entra no dia 20 deste mês e o líquido no 5º dia útil do mês seguinte, como entradas fixas.
                 Se o extrato do banco trouxer o mesmo valor, ele aparece como "já existe" e não conta em dobro.</p>
             </div>

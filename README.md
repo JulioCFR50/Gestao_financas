@@ -51,6 +51,7 @@ As tabelas são criadas automaticamente na primeira vez que o site abre, já com
 - **Buscar** — procura por texto, tipo, categoria, forma/cartão e período, com totais; editar e excluir direto dos resultados.
 - **Importar** — envia a fatura do Itaú/Credicard (.xlsx), extratos do Bradesco e do Flash (.csv), um extrato .ofx ou o contracheque (.pdf — confirma os fixos de salário no 5º dia útil e adiantamento no dia 20 com o valor real); prévia editável com categoria sugerida,
   detecção de duplicados e parcelas colocadas exatamente nas faturas que o banco informou. O site lembra as categorias escolhidas.
+- **Documentos** — guarda os PDFs dos contracheques (automático ao importar) e outros arquivos, por mês de competência, no próprio banco de dados.
 - **Ajuda** — guia de cada tela (menu ❓ Ajuda), dicas ⓘ em cada bloco do painel e checklist de primeiros passos que some quando tudo estiver configurado.
 - **Fixos** — receitas e despesas que se repetem todo mês (salário, aluguel, internet...), com mês de início e fim; podem cair num dia fixo ou no "Nº dia útil" (sem fins de semana e feriados nacionais).
 - **Orçamento** — limite mensal por categoria, barra de uso, comparação com o mês anterior; alerta no painel em 90% e 100%.

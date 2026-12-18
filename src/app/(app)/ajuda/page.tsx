@@ -14,6 +14,7 @@ const SECOES: { id: string; titulo: string }[] = [
   { id: "balanco", titulo: "Balanço" },
   { id: "metas", titulo: "Metas e Patrimônio" },
   { id: "busca", titulo: "Buscar e Excel" },
+  { id: "documentos", titulo: "Documentos" },
   { id: "celular", titulo: "No celular" },
   { id: "tipos", titulo: "Tipos e palavras" },
   { id: "duvidas", titulo: "Dúvidas comuns" },
@@ -132,6 +133,11 @@ export default function Ajuda() {
       <Secao id="busca" titulo="🔎 Buscar e exportar para Excel" link="/busca">
         <p>Procure por texto, tipo, categoria, forma/cartão e período, com o total do que foi encontrado. Dá para editar e excluir direto do resultado e <b>baixar em Excel</b>.</p>
         <p><b>Categorias:</b> em <Link className="underline" href="/categorias">Categorias</Link> você cria e renomeia categorias (o emoji faz parte do nome, ex.: “🛒 Mercado”).</p>
+      </Secao>
+
+      <Secao id="documentos" titulo="📎 Documentos (contracheques guardados)" link="/documentos">
+        <p>Cada contracheque em PDF que você importa fica <b>guardado sozinho</b>, no mês de competência dele, protegido pela sua senha. Em Documentos você abre (👁️), baixa (⬇️) ou exclui cada arquivo, e pode guardar outros: informe de rendimentos, comprovantes, fotos (PDF, JPG ou PNG, até 5 MB).</p>
+        <p>Em Lançamentos, os fixos “Salário” e “Adiantamento” mostram um <b>📎 contracheque</b> que abre o PDF daquele mês. O mesmo arquivo enviado duas vezes não é guardado em dobro.</p>
       </Secao>
 
       <Secao id="celular" titulo="📱 No celular">

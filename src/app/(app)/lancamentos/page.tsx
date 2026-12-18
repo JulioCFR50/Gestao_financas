@@ -2,6 +2,7 @@ import Link from "next/link";
 import FormLancamento, { type Inicial } from "./FormLancamento";
 import FormaPag from "@/components/FormaPag";
 import Dica from "@/components/Dica";
+import { contrachequesDe } from "@/lib/documentos";
 import { alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas,
@@ -25,9 +26,17 @@ export default async function Lancamentos({ searchParams }: {
   }
   if (inicial && !sp.m) sp.m = inicial.data.slice(0, 7);
   const { ano, mes } = lerMes(sp.m);
-  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas] = await Promise.all([
-    dadosDoMes(ano, mes), categorias(), metas(),
+  const mesAnt = mesVizinho(ano, mes, -1);
+  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas, ccs] = await Promise.all([
+    dadosDoMes(ano, mes), categorias(), metas(), contrachequesDe([mesAnt, chaveMes(ano, mes)]),
   ]);
+  // 📎 contracheque ligado ao fixo: adiantamento = competência deste mês; salário = competência do mês anterior
+  const docDoFixo = (desc: string, tipo: string) => {
+    if (tipo !== "Renda") return null;
+    const d = desc.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+    const comp = /ADIANT|VALE/.test(d) ? chaveMes(ano, mes) : /SALARIO|PAGAMENTO/.test(d) ? mesAnt : null;
+    return comp ? ccs.find((c) => c.competencia === comp) ?? null : null;
+  };
   const atual = lerMes();
   const hoje = ano === atual.ano && mes === atual.mes
     ? new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })
@@ -135,7 +144,8 @@ export default async function Lancamentos({ searchParams }: {
               {fixosF.map((f) => (
                 <tr key={f.id}>
                   <td className="p-3">{f.data.slice(8, 10)}</td>
-                  <td className="p-3">{f.descricao}</td>
+                  <td className="p-3">{f.descricao}{(() => { const d = docDoFixo(f.descricao, f.tipo); return d
+                    ? <a href={`/api/documentos/${d.id}`} target="_blank" title={`Contracheque ${d.competencia.split("-").reverse().join("/")}`} className="ml-2 text-xs text-[#147a3d] underline whitespace-nowrap">📎 contracheque</a> : null; })()}</td>
                   <td className="p-3">{f.tipo}</td>
                   <td className="p-3"><FormaPag forma={f.forma} cards={cards} /></td>
                   <td className={`p-3 text-right whitespace-nowrap ${f.tipo === "Renda" ? "text-green-700" : ""}`}>{brl(f.valor)}</td>

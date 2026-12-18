@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { exigirLogin } from "@/lib/auth";
 import { gravarImportacao, prepararPrevia, type Destino, type InfoFatura, type LinhaImport } from "@/lib/importar";
+import { guardarDocumento } from "@/lib/documentos";
 
 export type EstadoImport = {
   erro?: string;
@@ -28,7 +29,15 @@ export async function analisarArquivo(_: EstadoImport, form: FormData): Promise<
   const destino: Destino = arq.name.toLowerCase().endsWith(".pdf")
     ? { tipo: "conta", forma: "Débito" } : lerDestino(String(form.get("destino") ?? ""));
   try {
-    const { linhas, info } = await prepararPrevia(arq.name, await arq.arrayBuffer(), destino);
+    const buf = await arq.arrayBuffer();
+    const { linhas, info } = await prepararPrevia(arq.name, buf, destino);
+    if (info.contracheque) {
+      // guarda o PDF do contracheque em Documentos (o mesmo arquivo não duplica)
+      try {
+        info.documento = await guardarDocumento({ tipo: "Contracheque", competencia: info.contracheque.competencia, nome: arq.name, buf, resumo: info.contracheque });
+        revalidatePath("/documentos");
+      } catch { /* se não der para guardar, a importação segue normal */ }
+    }
     return { arquivo: arq.name, destino, linhas, info };
   } catch (e: any) {
     return { erro: e?.message ?? "Não consegui ler o arquivo." };
