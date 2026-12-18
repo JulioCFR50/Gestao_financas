@@ -65,7 +65,7 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
         <div>
           <label className="rotulo">Arquivo da fatura, extrato ou contracheque</label>
           <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx,.csv,.txt,.pdf" required className="campo py-1.5" />
-          <p className="text-xs text-gray-500 mt-1">Aceita: fatura do Itaú/Credicard (.xlsx), extratos do Bradesco e do Flash (.csv), extratos .ofx (quase todos os bancos) e o contracheque (.pdf — nele o "Esse arquivo é de" não importa).</p>
+          <p className="text-xs text-gray-500 mt-1">Aceita: faturas do Itaú/Credicard e Porto Seguro (.xlsx) e do Mercado Pago (.pdf), extratos do Bradesco e do Flash (.csv), extratos .ofx (quase todos os bancos) e o contracheque (.pdf — nele o "Esse arquivo é de" não importa; na fatura do Mercado Pago escolha o cartão).</p>
         </div>
         <div>
           <label className="rotulo">Esse arquivo é de</label>
@@ -132,12 +132,14 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
             </div>
           )}
 
-          {previa.info?.fechamento && Number(previa.info.fechamento.slice(8, 10)) !== previa.info.fechamentoCadastrado && (
+          {previa.info?.fechamento && (Number(previa.info.fechamento.slice(8, 10)) !== previa.info.fechamentoCadastrado
+            || (previa.info.vencimento && Number(previa.info.vencimento.slice(8, 10)) !== previa.info.vencimentoCadastrado)) && (
             <label className="card p-3 flex items-start gap-2 text-sm bg-amber-50 border border-amber-200">
               <input type="checkbox" name="atualizarFechamento" defaultChecked className="w-4 h-4 mt-0.5" />
               <span>
                 A fatura informa fechamento em <b>{dataBr(previa.info.fechamento)}</b>, mas o cartão está cadastrado com fechamento no dia{" "}
-                <b>{previa.info.fechamentoCadastrado ?? "—"}</b>. Atualizar o cadastro para o dia <b>{Number(previa.info.fechamento.slice(8, 10))}</b>?
+                <b>{previa.info.fechamentoCadastrado ?? "—"}</b>. Atualizar o cadastro para o dia <b>{Number(previa.info.fechamento.slice(8, 10))}</b>
+                {previa.info.vencimento && <> e o vencimento para o dia <b>{Number(previa.info.vencimento.slice(8, 10))}</b> (vence em {dataBr(previa.info.vencimento)})</>}?
               </span>
             </label>
           )}

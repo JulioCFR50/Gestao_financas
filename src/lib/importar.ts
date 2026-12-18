@@ -39,6 +39,9 @@ export type InfoFatura = {
   fechamento?: string;
   /** Dia de fechamento atualmente cadastrado no cartão */
   fechamentoCadastrado?: number | null;
+  /** Data de vencimento informada no arquivo, AAAA-MM-DD (Mercado Pago) */
+  vencimento?: string;
+  vencimentoCadastrado?: number | null;
   /** Resumo do contracheque, quando o arquivo é o recibo de pagamento */
   contracheque?: Contracheque;
   /** Saldo final informado no extrato da conta (Bradesco/Flash) */
@@ -147,6 +150,47 @@ async function lerXlsxPorto(buf: ArrayBuffer, nomeArquivo: string): Promise<{ br
       if (valor === null || !texto) return;
       out.push({ data: `${ano}-${dm[2]}-${dm[1]}`, texto, valor, parcelaAtual, parcelas });
     });
+  }
+  return { brutas: out, info };
+}
+
+/**
+ * Fatura do cartão Mercado Pago em PDF ("Detalhes de consumo"):
+ *   "09/10 MERCADOLIVRE*MERCADOLIVRE Parcela 2 de 6 R$ 16,94" (uma linha por compra, por cartão Visa/Master)
+ * Fechamento e vencimento vêm do próprio PDF ("Fechamento da fatura 09/12/2026", "Vencimento: 14/12/2026").
+ */
+export function lerPdfMercadoPago(texto: string): { brutas: Bruta[]; info: InfoFatura } {
+  const info: InfoFatura = {};
+  const br = (s: string) => `${s.slice(6, 10)}-${s.slice(3, 5)}-${s.slice(0, 2)}`;
+  const venc = /Vencimento:?\s*(\d{2}\/\d{2}\/\d{4})/.exec(texto) ?? /Vence em\s*(\d{2}\/\d{2}\/\d{4})/.exec(texto);
+  const fech = /Fechamento da fatura\s*(\d{2}\/\d{2}\/\d{4})/.exec(texto);
+  if (venc) info.vencimento = br(venc[1]);
+  if (fech) info.fechamento = br(fech[1]);
+  // a fatura "do mês M" é a que fecha no mês M (igual ao resto do site)
+  const ref = info.fechamento ?? info.vencimento;
+  if (ref) info.mes = `${ref.slice(0, 7)}-01`;
+  const limite = ref ?? new Date().toISOString().slice(0, 10);
+  const out: Bruta[] = [];
+  let secao: "fora" | "pagamentos" | "cartao" = "fora";
+  for (const bruta of texto.split(/\r?\n/)) {
+    const linha = bruta.replace(/\s+/g, " ").trim();
+    if (/^Movimentações na fatura/i.test(linha)) { secao = "pagamentos"; continue; }
+    if (/^Cartão (Visa|Master|Mastercard|Elo)/i.test(linha)) { secao = "cartao"; continue; }
+    if (/^(Seu cartão de crédito|Datas importantes|Julio|Vencimento:)/i.test(linha) && secao !== "fora" && !/^\d{2}\//.test(linha)) {
+      if (/^(Seu cartão de crédito|Datas importantes)/i.test(linha)) secao = "fora";
+      continue;
+    }
+    if (secao === "fora") continue;
+    const m = /^(\d{2})\/(\d{2}) (.+?)(?: Parcela (\d+) de (\d+))? (-)?R\$ ?(-)?([\d.]+,\d{2})$/.exec(linha);
+    if (!m) continue;
+    // ano: o mais recente em que a data não passa do fechamento
+    let ano = Number(limite.slice(0, 4));
+    if (`${ano}-${m[2]}-${m[1]}` > limite) ano--;
+    let valor = lerNumero(m[8]) ?? 0;
+    // pagamentos e estornos entram negativos (e ficam de fora da importação do cartão)
+    if (secao === "pagamentos" || m[6] || m[7] || /^(PAGAMENTO|ESTORNO|CR[EÉ]DITO)/i.test(m[3])) valor = -Math.abs(valor);
+    out.push({ data: `${ano}-${m[2]}-${m[1]}`, texto: m[3].trim(), valor,
+      parcelaAtual: m[4] ? Number(m[4]) : 1, parcelas: m[5] ? Number(m[5]) : 1 });
   }
   return { brutas: out, info };
 }
@@ -423,10 +467,17 @@ async function previaContracheque(buf: ArrayBuffer, forma: string) {
 export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, destino: Destino):
   Promise<{ linhas: LinhaImport[]; info: InfoFatura }> {
   const nome = nomeArquivo.toLowerCase();
-  if (nome.endsWith(".pdf")) return previaContracheque(buf, destino.tipo === "conta" ? destino.forma : "Débito");
+  let textoPdf = "";
+  if (nome.endsWith(".pdf")) {
+    textoPdf = await textoDoPdf(buf);
+    const ehFaturaMP = /Detalhes de consumo/i.test(textoPdf) && /(Mercado ?Pago|Movimentações na fatura)/i.test(textoPdf);
+    if (!ehFaturaMP) return previaContracheque(buf, destino.tipo === "conta" ? destino.forma : "Débito");
+    if (destino.tipo !== "cartao") throw new Error("Essa é a fatura do cartão Mercado Pago: em “Esse arquivo é de”, escolha o cartão do Mercado Pago.");
+  }
   let brutas: Bruta[];
   let info: InfoFatura = {};
-  if (nome.endsWith(".xlsx")) {
+  if (textoPdf) ({ brutas, info } = lerPdfMercadoPago(textoPdf));
+  else if (nome.endsWith(".xlsx")) {
     ({ brutas, info } = await lerXlsxItau(buf));
     if (!brutas.length) ({ brutas, info } = await lerXlsxPorto(buf, nomeArquivo)); // Porto Seguro
   }
@@ -436,12 +487,13 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
     brutas = r.brutas;
     if (r.saldo && destino.tipo === "conta") info = { ...info, saldo: r.saldo };
   }
-  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú), o extrato em .ofx ou .csv (Bradesco, Flash) ou o contracheque em .pdf.");
+  else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú, Porto) ou .pdf (Mercado Pago), o extrato em .ofx ou .csv (Bradesco, Flash) ou o contracheque em .pdf.");
   if (!brutas.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é a fatura/extrato exportado pelo banco.");
 
   if (destino.tipo === "cartao") {
-    const r = await q<{ fechamento: number | null }>(`SELECT fechamento FROM cartoes WHERE numero=$1`, [destino.cartao]);
+    const r = await q<{ fechamento: number | null; vencimento: number | null }>(`SELECT fechamento, vencimento FROM cartoes WHERE numero=$1`, [destino.cartao]);
     info.fechamentoCadastrado = r[0]?.fechamento ?? null;
+    info.vencimentoCadastrado = r[0]?.vencimento ?? null;
   } else info = info.saldo ? { saldo: info.saldo } : {};   // extrato de conta: só o saldo interessa
   const cats = (await categorias()).map((c) => c.nome);
   const aprendidas = new Map(
@@ -579,7 +631,8 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
   // Tudo é montado antes e gravado numa transação só: se algo der errado, nada fica pela metade.
   const cmds: Comando[] = [];
   if (destino.tipo === "cartao" && atualizarFechamento && info.fechamento) {
-    cmds.push({ text: `UPDATE cartoes SET fechamento=$1 WHERE numero=$2`, params: [Number(info.fechamento.slice(8, 10)), destino.cartao] });
+    cmds.push({ text: `UPDATE cartoes SET fechamento=$1, vencimento=COALESCE($3, vencimento) WHERE numero=$2`,
+      params: [Number(info.fechamento.slice(8, 10)), destino.cartao, info.vencimento ? Number(info.vencimento.slice(8, 10)) : null] });
   }
   const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
   let nLanc = 0, nParc = 0, nFixos = 0;

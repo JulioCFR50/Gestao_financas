@@ -27,8 +27,8 @@ export async function analisarArquivo(_: EstadoImport, form: FormData): Promise<
   if (!(arq instanceof File) || arq.size === 0) return { erro: "Escolha o arquivo da fatura, do extrato ou do contracheque." };
   if (arq.size > 5 * 1024 * 1024) return { erro: "Arquivo grande demais (máximo 5 MB)." };
   // contracheque (PDF): o salário sempre entra na conta
-  const destino: Destino = arq.name.toLowerCase().endsWith(".pdf")
-    ? { tipo: "conta", forma: "Débito" } : lerDestino(String(form.get("destino") ?? ""));
+  // PDF pode ser o contracheque (cai na conta) ou a fatura do Mercado Pago (cartão escolhido)
+  let destino: Destino = lerDestino(String(form.get("destino") ?? ""));
   try {
     const buf = await arq.arrayBuffer();
     const { linhas, info } = await prepararPrevia(arq.name, buf, destino);
@@ -42,6 +42,7 @@ export async function analisarArquivo(_: EstadoImport, form: FormData): Promise<
       }
     }
     if (info.contracheque) {
+      destino = { tipo: "conta", forma: "Débito" }; // salário sempre cai na conta
       // guarda o PDF do contracheque em Documentos (o mesmo arquivo não duplica)
       try {
         info.documento = await guardarDocumento({ tipo: "Contracheque", competencia: info.contracheque.competencia, nome: arq.name, buf, resumo: info.contracheque });

@@ -92,7 +92,7 @@ export default function Ajuda() {
       <Secao id="importar" titulo="📥 Importar (fatura, extrato, contracheque)" link="/importar">
         <p>Em vez de digitar, envie o arquivo do banco. Nada é gravado antes de você conferir a <b>prévia</b>.</p>
         <ul className="list-disc pl-5 space-y-1">
-          <li><b>Fatura do cartão</b> (.xlsx do Itaú: Credicard, Hiper, Luiza; e do Porto Seguro — deixe a data no nome do arquivo, ex.: Fatura_Porto_Seguro_2027-01-18.xlsx): escolha o cartão em “Esse arquivo é de”. Pagamentos da fatura ficam de fora sozinhos; se o banco informar outro dia de fechamento, o site oferece corrigir o cadastro.</li>
+          <li><b>Fatura do cartão</b> (.xlsx do Itaú: Credicard, Hiper, Luiza; e do Porto Seguro — deixe a data no nome do arquivo, ex.: Fatura_Porto_Seguro_2027-01-18.xlsx; e o PDF da fatura do Mercado Pago, que já traz fechamento e vencimento): escolha o cartão em “Esse arquivo é de”. Pagamentos da fatura ficam de fora sozinhos; se o banco informar outro dia de fechamento, o site oferece corrigir o cadastro.</li>
           <li><b>Extrato da conta</b> (.csv do Bradesco ou .ofx): escolha “Conta corrente”. Pagamento de fatura de cartão não entra (as compras já vêm pela fatura).</li>
           <li><b>Flash</b> (.csv): escolha “Flash / Vale-alimentação”. Os créditos da empresa entram como Renda.</li>
           <li><b>Contracheque</b> (.pdf): confirma os fixos “Salário” (5º dia útil) e “Adiantamento” (dia 20) com o valor real do mês; na primeira vez cria esses fixos.</li>
