@@ -105,6 +105,51 @@ const valorCelula = (c: ExcelJS.CellValue): unknown => {
 
 type Bruta = { data: string; texto: string; valor: number; parcelaAtual: number; parcelas: number; doc?: string };
 
+/**
+ * Planilha da fatura do Porto Seguro (Porto Bank): abas "nacional"/"internacional",
+ * colunas Data (dd/mm, sem ano) | descrição com a parcela grudada no fim ("PLAYSTATIO03/04") | Crédito | Débito | Total | Cartão.
+ * O ano e o mês da fatura vêm do nome do arquivo ("Fatura_Porto_Seguro_2027-01-18.xlsx" = vencimento 18/01/2027).
+ */
+async function lerXlsxPorto(buf: ArrayBuffer, nomeArquivo: string): Promise<{ brutas: Bruta[]; info: InfoFatura }> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const info: InfoFatura = {};
+  const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(nomeArquivo);       // 2027-01-18
+  const br = /(\d{2})[-_.](\d{2})[-_.](\d{4})/.exec(nomeArquivo);  // 18-01-2027
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const venc = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : br ? `${br[3]}-${br[2]}-${br[1]}` : hoje;
+  if (iso || br) info.mes = `${venc.slice(0, 7)}-01`;
+  const out: Bruta[] = [];
+  for (const ws of wb.worksheets) {
+    let cols: { data: number; texto: number; cred: number; deb: number } | null = null;
+    ws.eachRow((row) => {
+      const vals = Array.from(row.values as ExcelJS.CellValue[], (c) => valorCelula(c ?? null));
+      const textos = vals.map((x) => semAcento(String(x ?? "")).trim().toLowerCase());
+      if (!cols) {
+        const iCred = textos.indexOf("credito"), iDeb = textos.indexOf("debito");
+        if (iCred > 0 && iDeb > 0 && textos.includes("cartao")) cols = { data: 1, texto: 2, cred: iCred, deb: iDeb };
+        return;
+      }
+      const dm = /^(\d{2})\/(\d{2})$/.exec(String(vals[cols.data] ?? "").trim());
+      if (!dm) return; // nome do titular, linha de TOTAL…
+      // ano: o mais recente em que a data não passa do vencimento
+      let ano = Number(venc.slice(0, 4));
+      if (`${ano}-${dm[2]}-${dm[1]}` > venc) ano--;
+      let texto = String(vals[cols.texto] ?? "").replace(/\s+/g, " ").trim();
+      let parcelaAtual = 1, parcelas = 1;
+      const p = /(\d{2})\/(\d{2})$/.exec(texto);
+      if (p && Number(p[2]) > 1 && Number(p[1]) <= Number(p[2])) {
+        parcelaAtual = Number(p[1]); parcelas = Number(p[2]); texto = texto.slice(0, -5).trim();
+      }
+      const deb = lerNumero(vals[cols.deb]), cred = lerNumero(vals[cols.cred]);
+      const valor = deb ? Math.abs(deb) : cred ? -Math.abs(cred) : null; // positivo = compra
+      if (valor === null || !texto) return;
+      out.push({ data: `${ano}-${dm[2]}-${dm[1]}`, texto, valor, parcelaAtual, parcelas });
+    });
+  }
+  return { brutas: out, info };
+}
+
 /** Planilha de fatura do Itaú/Credicard (colunas Data, Lançamento, Parcelamento, Valor). */
 async function lerXlsxItau(buf: ArrayBuffer): Promise<{ brutas: Bruta[]; info: InfoFatura }> {
   const wb = new ExcelJS.Workbook();
@@ -265,13 +310,13 @@ const REGRAS: [RegExp, string][] = [
   [/\bUBER\b|\b99 ?(APP|POP|TAXI)\b|CABIFY/, "Uber/99"],
   [/IFOOD|IFD\*/, "iFood"],
   [/\bAVISA$|AVISO SMS|ANUIDADE|TARIFA|\bIOF\b|JUROS|ENCARGO|MULTA ATRASO|SEGURO (CARTAO|FATURA)|PROTECAO (CARTAO|PREMIADA)/, "Contas"],
-  [/NETFLIX|SPOTIFY|PRIME ?VIDEO|AMAZON ?PRIME|DISNEY|HBO|\bMAX\b|GLOBOPLAY|YOUTUBE|DEEZER|APPLE\.COM|ICLOUD|GOOGLE ?(ONE|STORAGE|PLAY)|PLAYSTATION|XBOX|PARAMOUNT|CRUNCHYROLL/, "Assinaturas"],
+  [/NETFLIX|SPOTIFY|PRIME ?VIDEO|AMAZON ?PRIME|DISNEY|HBO|\bMAX\b|GLOBOPLAY|YOUTUBE|DEEZER|APPLE\.COM|ICLOUD|GOOGLE ?(ONE|STORAGE|PLAY)|PLAYSTATIO|XBOX|PARAMOUNT|CRUNCHYROLL/, "Assinaturas"],
   [/DROGASIL|RAIA|PAGUE ?MENOS|DROGARIA|FARMACIA|FARMA|PANVEL|PACHECO|EXTRAFARMA|ULTRAFARMA/, "Saúde"],
   [/SUPERPET|\bPET\b|PET ?SHOP|\bPETZ\b|COBASI|VETERIN|RACAO/, "Pet"],
   [/CALCADO|TERNO|RENNER|RIACHUELO|\bC ?& ?A\b|\bCEA\b|SHEIN|ZARA|HERING|MARISA|CENTAURO|NETSHOES|DAFITI|CAMISA|MODA|ROUPA/, "Roupas"],
   [/POSTO|SHELL|IPIRANGA|PETROBRAS|\bBR MANIA|COMBUST|AUTO ?POSTO/, "Transporte"],
-  [/MOTOS|AUTO ?PECAS|AUTOPECAS|MECANIC|OFICINA|PNEU|LAVA ?JATO|ESTACIONAMENTO|SEM ?PARAR|CONECTCAR|VELOE/, "Veiculo"],
-  [/SUPERMERC|ATACAD|ASSAI|CARREFOUR|\bEXTRA\b|PAO DE ACUCAR|MERCADO(?!LI| ?LIVRE| ?PAGO)|HORTIFRUTI|SACOLAO|MATEUS|BOMPRECO|ATAKAREJO|ATACAREJO|ATACADAO|NORDESTAO|VAREJO|MERCEARIA|FRUTARIA|ACOUGUE|HIPER/, "Mercado"],
+  [/SEGURO AUTO|AUTO SEGURO|MOTOS|AUTO ?PECAS|AUTOPECAS|MECANIC|OFICINA|PNEU|LAVA ?JATO|ESTACIONAMENTO|SEM ?PARAR|CONECTCAR|VELOE/, "Veiculo"],
+  [/^(?!.*MERCADO ?(?:LIVR|LI\*|PAGO)).*(?:SUPERMERC|ATACAD|ASSAI|CARREFOUR|\bEXTRA\b|PAO DE ACUCAR|MERCADO(?!LI| ?LIVRE| ?PAGO)|HORTIFRUTI|SACOLAO|MATEUS|BOMPRECO|ATAKAREJO|ATACAREJO|ATACADAO|NORDESTAO|VAREJO|MERCEARIA|FRUTARIA|ACOUGUE|HIPER)/, "Mercado"],
   [/RESTAURANTE|LANCHONETE|ESPETINHO|PIZZA|PANIFICADORA|\bPAN\b|BURGER|MC ?DONALD|\bBK\b|OUTBACK|SUBWAY|PADARIA|CAFE|BAR |CHURRASC|SORVET|ACAI|DELIVERY/, "Comida fora"],
   [/MADEIRA|LEROY|TELHA ?NORTE|C ?& ?C\b|TOK ?& ?STOK|MOVEIS|ELETRO|CASAS BAHIA|MAGAZINE|MAGALU/, "Casa/Mobília"],
   [/SYMPLA|INGRESSO|CINEMA|CINEMARK|TEATRO|SHOW|EVENTIM|HOTEL|AIRBNB|BOOKING|LATAM|GOL |AZUL /, "Lazer"],
@@ -380,7 +425,10 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
   if (nome.endsWith(".pdf")) return previaContracheque(buf, destino.tipo === "conta" ? destino.forma : "Débito");
   let brutas: Bruta[];
   let info: InfoFatura = {};
-  if (nome.endsWith(".xlsx")) ({ brutas, info } = await lerXlsxItau(buf));
+  if (nome.endsWith(".xlsx")) {
+    ({ brutas, info } = await lerXlsxItau(buf));
+    if (!brutas.length) ({ brutas, info } = await lerXlsxPorto(buf, nomeArquivo)); // Porto Seguro
+  }
   else if (nome.endsWith(".ofx") || nome.endsWith(".qfx")) brutas = lerOfx(decodificar(buf));
   else if (nome.endsWith(".csv") || nome.endsWith(".txt")) {
     const r = lerCsv(decodificar(buf));
