@@ -1,19 +1,29 @@
 import { redirect } from "next/navigation";
-import { criarSessao, logado, senhaConfere } from "@/lib/auth";
+import { criarSessao, ipDaRequisicao, logado, MAX_ERROS, registrarTentativa, senhaConfere, situacaoLogin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 async function entrar(form: FormData) {
   "use server";
+  const ip = await ipDaRequisicao();
+  // muitas senhas erradas: nem confere a senha até passar o tempo de bloqueio
+  const antes = await situacaoLogin(ip);
+  if (antes.bloqueadoMin > 0) redirect(`/login?bloq=${antes.bloqueadoMin}`);
   const senha = String(form.get("senha") ?? "");
-  if (!senhaConfere(senha, process.env.APP_PASSWORD)) redirect("/login?erro=1");
+  const ok = senhaConfere(senha, process.env.APP_PASSWORD);
+  await registrarTentativa(ip, ok);
+  if (!ok) {
+    await new Promise((r) => setTimeout(r, 800)); // atrasa quem tenta várias senhas seguidas
+    const depois = await situacaoLogin(ip);
+    redirect(depois.bloqueadoMin > 0 ? `/login?bloq=${depois.bloqueadoMin}` : `/login?erro=${depois.restantes}`);
+  }
   await criarSessao();
   redirect("/");
 }
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
+export default async function Login({ searchParams }: { searchParams: Promise<{ erro?: string; bloq?: string }> }) {
   if (await logado()) redirect("/");
-  const { erro } = await searchParams;
+  const { erro, bloq } = await searchParams;
   return (
     <main
       className="min-h-screen flex items-center justify-center p-4 bg-[#0b1220] bg-cover bg-center"
@@ -32,7 +42,9 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           <input id="senha" name="senha" type="password" autoFocus required
             className="w-full rounded-[10px] border border-[#c7d4ea] bg-white px-3 py-2.5 text-[15px] outline-none transition focus:border-[#1e88ff] focus:ring-4 focus:ring-[#1e88ff]/25" />
         </div>
-        {erro && <p className="text-sm text-red-600">Senha incorreta.</p>}
+        {erro && !bloq && <p className="text-sm text-red-600">Senha incorreta.{Number(erro) > 0 && Number(erro) < MAX_ERROS
+          ? ` Restam ${erro} tentativa(s) antes de bloquear por 15 minutos.` : ""}</p>}
+        {bloq && <p className="text-sm text-red-700 font-medium">🔒 Muitas senhas erradas. Por segurança, tente de novo em {bloq} minuto(s).</p>}
         <button
           className="w-full rounded-[10px] py-2.5 font-semibold text-white transition
                      bg-gradient-to-r from-[#0b5ed7] via-[#1e88ff] to-[#22c1ff]

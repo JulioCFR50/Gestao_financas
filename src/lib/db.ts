@@ -1,7 +1,12 @@
 import { neon } from "@neondatabase/serverless";
 import { Pool } from "pg";
 
-type Exec = { query: (text: string, params?: unknown[]) => Promise<any[]> };
+export type Comando = { text: string; params?: unknown[] };
+type Exec = {
+  query: (text: string, params?: unknown[]) => Promise<any[]>;
+  /** Vários comandos numa transação só: ou grava tudo, ou nada. */
+  transacao: (cmds: Comando[]) => Promise<void>;
+};
 
 /**
  * Acha o endereço do banco qualquer que seja o nome que a Vercel/Neon criou:
@@ -24,16 +29,36 @@ export function sql(): Exec {
     if (!url) throw new Error("Banco não configurado. Conecte a Neon em Vercel > Storage e faça o Redeploy.");
     if (/@(localhost|127\.0\.0\.1)[:/]/.test(url)) {
       const pool = new Pool({ connectionString: url });
-      _sql = { query: async (t, p) => (await pool.query(t, p as any[])).rows };
+      _sql = {
+        query: async (t, p) => (await pool.query(t, p as any[])).rows,
+        transacao: async (cmds) => {
+          const c = await pool.connect();
+          try {
+            await c.query("BEGIN");
+            for (const x of cmds) await c.query(x.text, x.params as any[]);
+            await c.query("COMMIT");
+          } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+        },
+      };
     } else {
       const n = neon(url);
-      _sql = { query: (t, p) => n.query(t, p as any[]) as Promise<any[]> };
+      _sql = {
+        query: (t, p) => n.query(t, p as any[]) as Promise<any[]>,
+        // a Neon manda todos os comandos numa requisição só, dentro de uma transação
+        transacao: async (cmds) => { if (cmds.length) await n.transaction(cmds.map((x) => n.query(x.text, (x.params ?? []) as any[]))); },
+      };
     }
   }
   return _sql;
 }
 
 export type Row = Record<string, any>;
+
+/** Executa vários comandos numa transação (tudo ou nada). */
+export async function transacao(cmds: Comando[]) {
+  await garantirEsquema();
+  await sql().transacao(cmds);
+}
 
 /** Executa uma consulta com parâmetros $1, $2... e devolve as linhas. */
 export async function q<T = Row>(text: string, params: unknown[] = []): Promise<T[]> {
@@ -164,6 +189,10 @@ async function criar() {
     mes TEXT NOT NULL,
     PRIMARY KEY (fixo_id, mes)
   )`);
+  // Tentativas de login (para bloquear quem tenta adivinhar a senha)
+  await s.query(`CREATE TABLE IF NOT EXISTS login_tentativas (
+    id SERIAL PRIMARY KEY, ip TEXT NOT NULL, ok BOOLEAN NOT NULL, navegador TEXT, quando TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  await s.query(`CREATE INDEX IF NOT EXISTS login_tentativas_ip ON login_tentativas (ip, quando)`);
   // Saldo de cada conta (Bradesco, Flash) informado pelo último extrato importado ou ajustado à mão
   await s.query(`CREATE TABLE IF NOT EXISTS saldos (
     conta TEXT PRIMARY KEY, saldo NUMERIC(12,2) NOT NULL, data DATE NOT NULL,

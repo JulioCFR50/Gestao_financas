@@ -1,6 +1,6 @@
 // Leitura de extratos/faturas e preparação da prévia de importação.
 import ExcelJS from "exceljs";
-import { q } from "./db";
+import { q, transacao, type Comando } from "./db";
 import { categorias, diaDoFixo, fixos, pagosDosFixos, type Fixo } from "./financas";
 
 export type LinhaImport = {
@@ -575,27 +575,34 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
   // contracheque: o salário cai na conta, nunca no cartão
   if (destino.tipo === "cartao" && linhas.some((l) => l.fixoId || l.fixoNovo)) destino = { tipo: "conta", forma: "Débito" };
   const mesFatura = destino.tipo === "cartao" && info.mes ? info.mes : null;
+  // Tudo é montado antes e gravado numa transação só: se algo der errado, nada fica pela metade.
+  const cmds: Comando[] = [];
   if (destino.tipo === "cartao" && atualizarFechamento && info.fechamento) {
-    await q(`UPDATE cartoes SET fechamento=$1 WHERE numero=$2`, [Number(info.fechamento.slice(8, 10)), destino.cartao]);
+    cmds.push({ text: `UPDATE cartoes SET fechamento=$1 WHERE numero=$2`, params: [Number(info.fechamento.slice(8, 10)), destino.cartao] });
   }
   const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
   let nLanc = 0, nParc = 0, nFixos = 0;
   for (const l of linhas) {
     if (!l.incluir) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.data) || !(l.valor > 0)) continue;
-    if (destino.tipo === "conta" && l.fixoNovo && !l.fixoId && /^\d{4}-\d{2}$/.test(l.fixoMes ?? "")) {
-      // primeiro contracheque: cria o fixo (salário no 5º dia útil / adiantamento no dia 20)
+    const mesFixo = /^\d{4}-\d{2}$/.test(l.fixoMes ?? "") ? l.fixoMes! : null;
+    if (destino.tipo === "conta" && l.fixoNovo && !l.fixoId && mesFixo) {
+      // primeiro contracheque: cria o fixo (salário no 5º dia útil / adiantamento no dia 20) e já marca o mês como recebido
       const nf = l.fixoNovo;
-      const r = await q<{ id: number }>(`INSERT INTO fixos (descricao, dia, dia_util, tipo, valor, categoria, forma, obs, inicio)
-               VALUES ($1,$2,$3,'Renda',$4,$5,$6,'criado pelo contracheque',$7) RETURNING id`,
-        [String(nf.descricao).slice(0, 100), Math.min(31, Math.max(1, Number(nf.dia) || 1)), nf.dia_util ? Math.min(22, Number(nf.dia_util)) : null,
-         l.valor, l.categoria, forma, `${l.fixoMes}-01`]);
-      l.fixoId = r[0].id;
+      cmds.push({
+        text: `WITH f AS (INSERT INTO fixos (descricao, dia, dia_util, tipo, valor, categoria, forma, obs, inicio)
+                 VALUES ($1,$2,$3,'Renda',$4,$5,$6,'criado pelo contracheque',$7) RETURNING id)
+               INSERT INTO fixos_pagos (fixo_id, mes, valor) SELECT id, $8, $4 FROM f`,
+        params: [String(nf.descricao).slice(0, 100), Math.min(31, Math.max(1, Number(nf.dia) || 1)), nf.dia_util ? Math.min(22, Number(nf.dia_util)) : null,
+          l.valor, l.categoria, forma, `${mesFixo}-01`, mesFixo],
+      });
+      nFixos++;
+      continue;
     }
-    if (destino.tipo === "conta" && l.fixoId && /^\d{4}-\d{2}$/.test(l.fixoMes ?? "")) {
+    if (destino.tipo === "conta" && l.fixoId && mesFixo) {
       // marca o fixo como recebido/pago naquele mês, com o valor que realmente caiu
-      await q(`INSERT INTO fixos_pagos (fixo_id, mes, valor) VALUES ($1,$2,$3)
-               ON CONFLICT (fixo_id, mes) DO UPDATE SET valor=EXCLUDED.valor`, [Number(l.fixoId), l.fixoMes, l.valor]);
+      cmds.push({ text: `INSERT INTO fixos_pagos (fixo_id, mes, valor) VALUES ($1,$2,$3)
+               ON CONFLICT (fixo_id, mes) DO UPDATE SET valor=EXCLUDED.valor`, params: [Number(l.fixoId), mesFixo, l.valor] });
       nFixos++;
       continue;
     }
@@ -603,23 +610,24 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
     const tipo = ["Renda", "Necessidades", "Desejos", "Poupança"].includes(l.tipo) ? l.tipo : "Desejos";
     if (destino.tipo === "cartao" && l.parcelas > 1) {
       // a parcela k está nesta fatura, então a 1ª caiu k-1 meses antes
-      await q(`INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem, inicio_fatura)
+      cmds.push({ text: `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem, inicio_fatura)
                VALUES ($1,$2,$3,$4,$5,$6,'importacao',$7)`,
-        [l.data, desc, destino.cartao, Math.round(l.valor * l.parcelas * 100) / 100, l.parcelas, l.categoria,
-         mesFatura ? mesAntes(mesFatura, l.parcelaAtual - 1) : null]);
+        params: [l.data, desc, destino.cartao, Math.round(l.valor * l.parcelas * 100) / 100, l.parcelas, l.categoria,
+          mesFatura ? mesAntes(mesFatura, l.parcelaAtual - 1) : null] });
       nParc++;
     } else {
-      await q(`INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, fatura)
+      cmds.push({ text: `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, fatura)
                VALUES ($1,$2,$3,$4,$5,$6,true,$7,'importacao',$8)`,
-        [l.data, desc, tipo, l.valor, l.categoria, forma,
-         [desc !== l.original ? l.original : "", l.doc ? `Docto ${l.doc}` : ""].filter(Boolean).join(" · ").slice(0, 200), mesFatura]);
+        params: [l.data, desc, tipo, l.valor, l.categoria, forma,
+          [desc !== l.original ? l.original : "", l.doc ? `Docto ${l.doc}` : ""].filter(Boolean).join(" · ").slice(0, 200), mesFatura] });
       nLanc++;
     }
     if (l.categoria && !descricaoGenerica(desc)) {
-      await q(`INSERT INTO regras_categoria (chave, categoria, tipo) VALUES ($1,$2,$3)
+      cmds.push({ text: `INSERT INTO regras_categoria (chave, categoria, tipo) VALUES ($1,$2,$3)
                ON CONFLICT (chave) DO UPDATE SET categoria=EXCLUDED.categoria, tipo=EXCLUDED.tipo`,
-        [chaveDescricao(desc), l.categoria, tipo]);
+        params: [chaveDescricao(desc), l.categoria, tipo] });
     }
   }
+  await transacao(cmds);
   return { nLanc, nParc, nFixos };
 }

@@ -171,6 +171,8 @@ export default function Ajuda() {
             <dd>“Entradas do mês” mostra só o que entrou <b>neste mês</b> (ex.: o crédito de R$ 120 de dezembro). O dinheiro que está na conta agora aparece em <b>💰 Saldo nas contas</b>, no painel e em Lançamentos. Ele vem do saldo do último extrato importado mais o que foi lançado depois. Importe o extrato de novo, ou use “Ajustar saldo” em Lançamentos, para acertar com o app.</dd></div>
           <div><dt className="font-semibold">Errei a categoria de uma importação.</dt>
             <dd>Edite o lançamento (✏️). Na próxima importação, escolha a categoria certa na prévia: o site passa a lembrar dela.</dd></div>
+          <div><dt className="font-semibold">Apareceu “Muitas senhas erradas”.</dt>
+            <dd>Depois de 5 senhas erradas seguidas o login fica bloqueado por 15 minutos naquela rede. Espere o tempo indicado e tente de novo. Em 🔒 (no topo, ao lado de “Sair”) você vê as últimas tentativas de login e pode desconectar todos os outros aparelhos.</dd></div>
           <div><dt className="font-semibold">Esqueci a senha.</dt>
             <dd>A senha fica na Vercel (variável APP_PASSWORD). Troque lá e faça um novo deploy.</dd></div>
         </dl>

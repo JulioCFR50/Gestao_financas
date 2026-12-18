@@ -41,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             ))}
           </nav>
           <div className="ml-auto"><InstalarApp /></div>
+          <Link href="/seguranca" className="text-sm text-white/70 hover:text-white" title="Segurança: aparelhos conectados e tentativas de login">🔒</Link>
           <form action={sair}>
             <button className="text-sm text-white/70 hover:text-white">Sair</button>
           </form>
