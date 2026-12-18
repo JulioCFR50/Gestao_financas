@@ -21,10 +21,14 @@ const dia = (idx: number, d: number) => {
 /**
  * Vencimento da fatura "idx" (a que fecha no dia de fechamento daquele mês).
  * Se o vencimento é depois do fechamento (fecha 18, vence 25), vence no mesmo mês; senão, no mês seguinte.
- * Sem dia de vencimento cadastrado, considera 7 dias depois do fechamento.
+ * Sem dia de vencimento cadastrado, considera 7 dias depois do fechamento (sem fechamento: dia 10 do mês seguinte).
  */
 export function vencimentoDaFatura(c: Cartao, idx: number) {
-  const fech = c.fechamento ?? 1;
+  if (!c.fechamento) {
+    // cartão sem dia de fechamento: a compra entra na fatura do próprio mês, que vence no mês seguinte
+    return dia(idx + 1, c.vencimento ?? 10);
+  }
+  const fech = c.fechamento;
   if (c.vencimento) return dia(c.vencimento > fech ? idx : idx + 1, c.vencimento);
   const base = new Date(`${dia(idx, fech)}T12:00:00Z`);
   base.setUTCDate(base.getUTCDate() + 7);
