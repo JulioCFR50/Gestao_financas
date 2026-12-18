@@ -5,8 +5,8 @@ import { lancar } from "../acoes";
 
 export type Inicial =
   | { modo: "variavel"; id: number; data: string; descricao: string; tipo: string; valor: number;
-      categoria: string; forma: string; pago: boolean; obs: string; meta_id: number | null }
-  | { modo: "parcelado"; id: number; data: string; descricao: string; cartao: string; valor_total: number; parcelas: number; categoria: string };
+      categoria: string; forma: string; pago: boolean; obs: string; meta_id: number | null; terceiro?: string | null }
+  | { modo: "parcelado"; id: number; data: string; descricao: string; cartao: string; valor_total: number; parcelas: number; categoria: string; terceiro?: string | null };
 
 type Props = {
   hoje: string;
@@ -19,11 +19,13 @@ type Props = {
   /** Para onde voltar depois de salvar (ex.: a busca). */
   voltar?: string;
   cancelarHref?: string;
+  /** Nomes de quem já te deveu algo (sugestões no campo "Comprei para"). */
+  pessoas?: string[];
 };
 
 const brNum = (v: number) => v.toFixed(2).replace(".", ",");
 
-export default function FormLancamento({ hoje, categorias, formas, cartoes, metas, inicial, voltar, cancelarHref }: Props) {
+export default function FormLancamento({ hoje, categorias, formas, cartoes, metas, inicial, voltar, cancelarHref, pessoas = [] }: Props) {
   const ed = inicial;
   const [modo, setModo] = useState<"variavel" | "parcelado">(ed?.modo ?? "variavel");
   const [tipo, setTipo] = useState(ed?.modo === "variavel" ? ed.tipo : "Necessidades");
@@ -62,6 +64,15 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes, meta
           <input name="data" type="date" defaultValue={ed?.data ?? hoje} className="campo" required />
         </div>
       </div>
+
+      {(modo === "parcelado" || tipo !== "Renda") && (
+        <div>
+          <label className="rotulo">🤝 Comprei para outra pessoa? <span className="font-normal text-gray-400">(quem vai te pagar — deixe em branco se a compra é sua)</span></label>
+          <input name="terceiro" list="pessoas-terceiro" className="campo" maxLength={60} placeholder="Ex.: João" defaultValue={ed?.terceiro ?? ""} autoComplete="off" />
+          <datalist id="pessoas-terceiro">{pessoas.map((p) => <option key={p} value={p} />)}</datalist>
+          <p className="text-xs text-gray-500 mt-1">Aparece em 🤝 Cobranças e o painel avisa um dia antes do vencimento do cartão para você cobrar.</p>
+        </div>
+      )}
 
       {modo === "variavel" ? (
         <>

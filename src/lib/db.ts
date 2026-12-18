@@ -120,7 +120,7 @@ const CARTOES: [number, string, number, number | null, string][] = [
  * Versão das tabelas. Sempre que mudar algo em criar() (tabela ou coluna nova), AUMENTE este número:
  * assim o site roda os comandos abaixo uma vez e, nas próximas partidas, pula direto (1 consulta em vez de ~30).
  */
-const ESQUEMA = 10;
+const ESQUEMA = 11;
 
 async function criar() {
   const s = sql();
@@ -219,6 +219,16 @@ async function criar() {
     resumo JSONB,
     conteudo TEXT NOT NULL,
     criado_em TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  // compras para outras pessoas (cobrança antes do vencimento do cartão)
+  await s.query(`ALTER TABLE cartoes ADD COLUMN IF NOT EXISTS vencimento INT`);
+  await s.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS terceiro TEXT`);
+  await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS terceiro TEXT`);
+  await s.query(`CREATE TABLE IF NOT EXISTS terceiros_recebidos (
+    origem CHAR(1) NOT NULL,          -- 'l' = lançamento, 'p' = compra parcelada
+    ref INT NOT NULL,
+    parcela INT NOT NULL DEFAULT 1,
+    recebido_em DATE NOT NULL DEFAULT CURRENT_DATE,
+    PRIMARY KEY (origem, ref, parcela))`);
   // desmarcar o "pago" de um fixo guarda o valor real (do contracheque/extrato) para quando marcar de novo
   await s.query(`ALTER TABLE fixos_pagos ADD COLUMN IF NOT EXISTS pago BOOLEAN NOT NULL DEFAULT true`);
   // quando o PDF já foi copiado para o backup no Google Drive

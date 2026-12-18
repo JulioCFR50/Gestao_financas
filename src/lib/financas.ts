@@ -22,7 +22,7 @@ export function opcoesForma(cards: Cartao[]) {
 export const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
   "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-export type Cartao = { numero: number; banco: string; limite: number; fechamento: number | null; cor: string };
+export type Cartao = { numero: number; banco: string; limite: number; fechamento: number | null; cor: string; vencimento?: number | null };
 export type Lancamento = {
   id: number; data: string; descricao: string; tipo: string; valor: number;
   categoria: string; forma: string; pago: boolean; obs: string;
@@ -31,10 +31,12 @@ export type Lancamento = {
   fatura?: string | null;
   /** Preenchido quando a linha vem de uma Entrada Fixa (não é um lançamento gravado). */
   fixoId?: number;
+  /** Comprei para outra pessoa: quem vai me pagar. */
+  terceiro?: string | null;
 };
 export type ParcelaMes = {
   id: number; descricao: string; cartao: number; valor_total: number; parcelas: number;
-  atual: number; valor_parcela: number; data: string; categoria?: string;
+  atual: number; valor_parcela: number; data: string; categoria?: string; terceiro?: string | null;
 };
 
 export const codigoCartao = (n: number) => `Cartão ${String(n).padStart(2, "0")}`;
@@ -66,7 +68,7 @@ function intervalo(ano: number, mes: number) {
 }
 
 export async function cartoes(): Promise<Cartao[]> {
-  const rows = await q(`SELECT numero, banco, limite::float AS limite, fechamento, cor FROM cartoes ORDER BY numero`);
+  const rows = await q(`SELECT numero, banco, limite::float AS limite, fechamento, cor, vencimento FROM cartoes ORDER BY numero`);
   return rows as Cartao[];
 }
 
@@ -78,7 +80,7 @@ export async function lancamentosDoMes(ano: number, mes: number): Promise<Lancam
   const [ini, fim] = intervalo(ano, mes);
   const rows = await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-            categoria, forma, pago, obs, meta_id
+            categoria, forma, pago, obs, meta_id, terceiro
        FROM lancamentos WHERE data >= $1 AND data < $2 ORDER BY data DESC, id DESC`,
     [ini, fim]
   );
@@ -113,7 +115,7 @@ export function expandirParcelas(parcs: any[], cards: Cartao[], idx: number): Pa
 async function parceladosDesde(dataIni: string) {
   return q(
     `SELECT id, descricao, cartao, valor_total::float AS valor_total, parcelas, to_char(data,'YYYY-MM-DD') AS data, categoria,
-            to_char(inicio_fatura,'YYYY-MM-DD') AS inicio_fatura
+            to_char(inicio_fatura,'YYYY-MM-DD') AS inicio_fatura, terceiro
        FROM parcelados WHERE data >= $1 ORDER BY data DESC, id DESC`, [dataIni]);
 }
 
@@ -182,6 +184,7 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   const cards = await cartoes();
   const codigos = cards.map((c) => codigoCartao(c.numero));
   const editId = Number(d.id) > 0 ? Number(d.id) : 0; // preenchido = alterar em vez de criar
+  const terceiro = String(d.terceiro ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || null; // comprei para alguém
 
   if (d.modo === "parcelado") {
     const total = Number(d.valorTotal);
@@ -195,15 +198,15 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
     if (editId) {
       const u = await q<{ id: number }>(
         `UPDATE parcelados SET inicio_fatura = CASE WHEN data <> $1::date OR cartao <> $3 OR parcelas <> $5 THEN NULL ELSE inicio_fatura END,
-                data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5, categoria=$6 WHERE id=$7 RETURNING id`,
-        [...valsP, editId]
+                data=$1, descricao=$2, cartao=$3, valor_total=$4, parcelas=$5, categoria=$6, terceiro=$8 WHERE id=$7 RETURNING id`,
+        [...valsP, editId, terceiro]
       );
       if (!u.length) throw new Error("Compra não encontrada");
       return { tabela: "parcelados", id: editId, msg: "Compra parcelada alterada" };
     }
     const r = await q<{ id: number }>(
-      `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [...valsP, origem]
+      `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem, terceiro) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [...valsP, origem, terceiro]
     );
     return { tabela: "parcelados", id: r[0].id, msg: `${n}x de ${brl(total / n)} lançado a partir de ${data.slice(5, 7)}/${data.slice(0, 4)}` };
   }
@@ -220,17 +223,17 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   if (editId) {
     const u = await q<{ id: number }>(
       `UPDATE lancamentos SET fatura = CASE WHEN data <> $1::date OR forma <> $6 THEN NULL ELSE fatura END,
-              data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9
+              data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9, terceiro=$11
         WHERE id=$10 RETURNING id`,
-      [...vals, metaId, editId]
+      [...vals, metaId, editId, tipo === "Renda" ? null : terceiro]
     );
     if (!u.length) throw new Error("Lançamento não encontrado");
     return { tabela: "lancamentos", id: editId, msg: "Lançamento alterado" };
   }
   const r = await q<{ id: number }>(
-    `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, meta_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-    [...vals, origem, metaId]
+    `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, meta_id, terceiro)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    [...vals, origem, metaId, tipo === "Renda" ? null : terceiro]
   );
   return { tabela: "lancamentos", id: r[0].id, msg: `Lançado em ${data.slice(8, 10)}/${data.slice(5, 7)}/${data.slice(0, 4)}` };
 }
@@ -238,15 +241,15 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
 export async function lancamentoPorId(id: number): Promise<Lancamento | null> {
   const r = await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-            categoria, forma, pago, obs, meta_id FROM lancamentos WHERE id=$1`, [id]);
+            categoria, forma, pago, obs, meta_id, terceiro FROM lancamentos WHERE id=$1`, [id]);
   return (r[0] as Lancamento) ?? null;
 }
 
-export type Parcelado = { id: number; data: string; descricao: string; cartao: number; valor_total: number; parcelas: number; categoria: string };
+export type Parcelado = { id: number; data: string; descricao: string; cartao: number; valor_total: number; parcelas: number; categoria: string; terceiro?: string | null };
 
 export async function parceladoPorId(id: number): Promise<Parcelado | null> {
   const r = await q(
-    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas, categoria
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, cartao, valor_total::float AS valor_total, parcelas, categoria, terceiro
        FROM parcelados WHERE id=$1`, [id]);
   return (r[0] as Parcelado) ?? null;
 }

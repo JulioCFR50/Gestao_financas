@@ -3,6 +3,7 @@ import FormLancamento, { type Inicial } from "./FormLancamento";
 import FormaPag from "@/components/FormaPag";
 import Dica from "@/components/Dica";
 import { contrachequesDe } from "@/lib/documentos";
+import { pessoasConhecidas } from "@/lib/cobrancas";
 import { ajustarSaldo, alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas,
@@ -28,8 +29,8 @@ export default async function Lancamentos({ searchParams }: {
   if (inicial && !sp.m) sp.m = inicial.data.slice(0, 7);
   const { ano, mes } = lerMes(sp.m);
   const mesAnt = mesVizinho(ano, mes, -1);
-  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas, ccs, saldos] = await Promise.all([
-    dadosDoMes(ano, mes), categorias(), metas(), contrachequesDe([mesAnt, chaveMes(ano, mes)]), saldosContas(),
+  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas, ccs, saldos, pessoas] = await Promise.all([
+    dadosDoMes(ano, mes), categorias(), metas(), contrachequesDe([mesAnt, chaveMes(ano, mes)]), saldosContas(), pessoasConhecidas(),
   ]);
   const saldoDe = (chave: string) => saldos.find((s) => s.conta === chave);
   // 📎 contracheque ligado ao fixo: adiantamento = competência deste mês; salário = competência do mês anterior
@@ -129,7 +130,7 @@ export default async function Lancamentos({ searchParams }: {
 
       <FormLancamento key={inicial ? `${inicial.modo}-${inicial.id}` : "novo"} inicial={inicial}
         voltar={sp.voltar} cancelarHref={sp.voltar || link(onde)}
-        hoje={hoje} categorias={cats.map((c) => c.nome)} formas={formas}
+        hoje={hoje} categorias={cats.map((c) => c.nome)} formas={formas} pessoas={pessoas}
         cartoes={cards.map((c) => ({ valor: codigoCartao(c.numero), nome: nomeCartao(c) }))}
         metas={listaMetas.map((m) => ({ id: m.id, nome: m.nome }))} />
 
@@ -200,7 +201,7 @@ export default async function Lancamentos({ searchParams }: {
             {lancF.map((l) => (
               <tr key={l.id}>
                 <td className="p-3">{l.data.slice(8, 10)}</td>
-                <td className="p-3">{l.descricao}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
+                <td className="p-3">{l.descricao}{l.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {l.terceiro}</a>}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
                 <td className="p-3">{l.tipo}</td>
                 <td className="p-3">{l.categoria}</td>
                 <td className="p-3"><FormaPag forma={l.forma} cards={cards} /></td>
@@ -231,7 +232,7 @@ export default async function Lancamentos({ searchParams }: {
           <tbody className="divide-y">
             {parcF.map((p) => (
               <tr key={p.id}>
-                <td className="p-3">{p.descricao}<div className="text-xs text-gray-400">compra em {p.data.split("-").reverse().join("/")}</div></td>
+                <td className="p-3">{p.descricao}{p.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {p.terceiro}</a>}<div className="text-xs text-gray-400">compra em {p.data.split("-").reverse().join("/")}</div></td>
                 <td className="p-3"><FormaPag forma={codigoCartao(p.cartao)} cards={cards} /></td>
                 <td className="p-3">{p.atual}/{p.parcelas}</td>
                 <td className="p-3 text-right">{brl(p.valor_parcela)}</td>

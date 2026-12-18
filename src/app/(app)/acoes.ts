@@ -23,10 +23,10 @@ export async function lancar(form: FormData) {
     const r = await gravarLancamento(
       modo === "parcelado"
         ? { id, modo, data, descricao: form.get("descricao"), cartao: form.get("cartao"), categoria: form.get("categoria"),
-            valorTotal: num(form.get("valorTotal")), parcelas: form.get("parcelas") }
+            valorTotal: num(form.get("valorTotal")), parcelas: form.get("parcelas"), terceiro: form.get("terceiro") }
         : { id, modo, data, descricao: form.get("descricao"), tipo: form.get("tipo"), valor: num(form.get("valor")),
             categoria: form.get("categoria"), forma: form.get("forma"), pago: form.get("pago") === "on",
-            obs: form.get("obs"), meta_id: form.get("meta_id") },
+            obs: form.get("obs"), meta_id: form.get("meta_id"), terceiro: form.get("terceiro") },
       "site"
     );
     revalidatePath("/");
@@ -62,12 +62,14 @@ export async function alternarPago(form: FormData) {
 export async function salvarCartao(form: FormData) {
   await exigirLogin();
   const fech = Number(form.get("fechamento"));
-  await q(`UPDATE cartoes SET banco=$2, limite=$3, fechamento=$4, cor=$5 WHERE numero=$1`, [
+  const venc = Number(form.get("vencimento"));
+  await q(`UPDATE cartoes SET banco=$2, limite=$3, fechamento=$4, cor=$5, vencimento=$6 WHERE numero=$1`, [
     Number(form.get("numero")),
     String(form.get("banco") ?? "").trim(),
     num(form.get("limite")) || 0,
     fech >= 1 && fech <= 31 ? fech : null,
     /^#[0-9a-fA-F]{6}$/.test(String(form.get("cor"))) ? String(form.get("cor")) : "#444444",
+    venc >= 1 && venc <= 31 ? venc : null,
   ]);
   revalidatePath("/cartoes");
   revalidatePath("/");
@@ -236,4 +238,17 @@ export async function ajustarSaldo(form: FormData) {
            ON CONFLICT (conta) DO UPDATE SET saldo=EXCLUDED.saldo, data=EXCLUDED.data, origem='manual', atualizado=now()`, [conta, valor, data]);
   revalidatePath("/"); revalidatePath("/lancamentos");
   redirect(`${voltar}${voltar.includes("?") ? "&" : "?"}ok=${encodeURIComponent("Saldo atualizado")}`);
+}
+
+
+/** Marca/desmarca que a pessoa já me pagou aquela compra/parcela. */
+export async function alternarRecebido(form: FormData) {
+  await exigirLogin();
+  const origem = String(form.get("origem")) === "p" ? "p" : "l";
+  const ref = Number(form.get("ref")), parcela = Math.max(1, Number(form.get("parcela")) || 1);
+  if (!(ref > 0)) return;
+  const r = await q(`DELETE FROM terceiros_recebidos WHERE origem=$1 AND ref=$2 AND parcela=$3 RETURNING ref`, [origem, ref, parcela]);
+  if (!r.length) await q(`INSERT INTO terceiros_recebidos (origem, ref, parcela, recebido_em) VALUES ($1,$2,$3,$4)`, [origem, ref, parcela, hojeSP()]);
+  revalidatePath("/cobrancas");
+  revalidatePath("/");
 }

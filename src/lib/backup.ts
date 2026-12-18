@@ -7,7 +7,7 @@ import { hojeSP } from "./datas";
  * Backup = todas as tabelas em JSON (os PDFs dos Documentos vão à parte, um arquivo cada).
  * A ordem importa para restaurar: primeiro o que outras tabelas referenciam.
  */
-const TABELAS = ["cartoes", "categorias", "config", "metas", "fixos", "fixos_pagos", "lancamentos", "parcelados",
+const TABELAS = ["cartoes", "categorias", "config", "metas", "fixos", "fixos_pagos", "lancamentos", "parcelados", "terceiros_recebidos",
   "orcamentos", "regras_categoria", "patrimonio", "saldos"] as const;
 /** Chaves de config que são deste site em funcionamento e não voltam num restore. */
 const CONFIG_LOCAL = ["sessao_versao", "backup_ultimo", "backup_baixado", "esquema_versao"];

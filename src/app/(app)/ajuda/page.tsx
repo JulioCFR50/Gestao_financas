@@ -14,6 +14,7 @@ const SECOES: { id: string; titulo: string }[] = [
   { id: "balanco", titulo: "Balanço" },
   { id: "metas", titulo: "Metas e Patrimônio" },
   { id: "busca", titulo: "Buscar e Excel" },
+  { id: "cobrancas", titulo: "Cobranças" },
   { id: "documentos", titulo: "Documentos" },
   { id: "backup", titulo: "Backup" },
   { id: "celular", titulo: "No celular" },
@@ -134,6 +135,11 @@ export default function Ajuda() {
       <Secao id="busca" titulo="🔎 Buscar e exportar para Excel" link="/busca">
         <p>Procure por texto, tipo, categoria, forma/cartão e período, com o total do que foi encontrado. Dá para editar e excluir direto do resultado e <b>baixar em Excel</b>.</p>
         <p><b>Categorias:</b> em <Link className="underline" href="/categorias">Categorias</Link> você cria e renomeia categorias (o emoji faz parte do nome, ex.: “🛒 Mercado”).</p>
+      </Secao>
+
+      <Secao id="cobrancas" titulo="🤝 Cobranças (comprei para outra pessoa)" link="/cobrancas">
+        <p>Comprou algo no seu cartão para um amigo? Ao lançar (à vista ou parcelado), preencha <b>“🤝 Comprei para outra pessoa?”</b> com o nome dele. Cada parcela aparece em Cobranças com o dia em que a <b>fatura do cartão vence</b> (cadastre o dia de vencimento em Cartões).</p>
+        <p>O painel avisa <b>um dia antes</b> e <b>no dia</b> do vencimento (“Amanhã vence a fatura do Hiper Card: cobre João — R$ 120”) e mostra em vermelho quem já passou do prazo. Em Cobranças, o botão <b>📲 Cobrar no WhatsApp</b> abre a mensagem pronta com as parcelas e o total; quando a pessoa pagar, toque em <b>✅ Recebi</b>.</p>
       </Secao>
 
       <Secao id="documentos" titulo="📎 Documentos (contracheques guardados)" link="/documentos">

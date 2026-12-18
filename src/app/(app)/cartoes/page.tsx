@@ -15,7 +15,8 @@ export default async function Cartoes() {
       <p className="text-sm text-gray-600">
         <b>Dia de fechamento:</b> compras feitas até esse dia entram na fatura do mês; compras depois dele vão para a
         fatura do mês seguinte (vale também para a 1ª parcela das compras parceladas). Sem dia de fechamento, a compra
-        entra na fatura do próprio mês.
+        entra na fatura do próprio mês. <b>Dia de vencimento:</b> o dia de pagar a fatura — usado para lembrar de
+        cobrar quem te deve compras feitas no seu cartão (🤝 Cobranças).
       </p>
 
       <div className="grid md:grid-cols-2 gap-3">
@@ -35,6 +36,10 @@ export default async function Cartoes() {
               <div>
                 <label className="rotulo">Dia de fechamento</label>
                 <input name="fechamento" type="number" min={1} max={31} defaultValue={c.fechamento ?? ""} className="campo" />
+              </div>
+              <div>
+                <label className="rotulo">Dia de vencimento</label>
+                <input name="vencimento" type="number" min={1} max={31} defaultValue={c.vencimento ?? ""} className="campo" />
               </div>
               <div>
                 <label className="rotulo">Cor</label>

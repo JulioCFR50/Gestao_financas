@@ -19,6 +19,7 @@ const MENU = [
   { href: "/busca", txt: "🔎 Buscar" },
   { href: "/importar", txt: "📥 Importar" },
   { href: "/fixos", txt: "🔁 Fixos" },
+  { href: "/cobrancas", txt: "🤝 Cobranças" },
   { href: "/orcamento", txt: "📊 Orçamento" },
   { href: "/balanco", txt: "📅 Balanço" },
   { href: "/metas", txt: "🎯 Metas" },

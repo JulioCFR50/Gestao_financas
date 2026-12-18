@@ -7,6 +7,7 @@ import {
   rendaConfigurada, resumo,
 } from "@/lib/financas";
 import { statusBackup } from "@/lib/backup";
+import { diasAte, listarCobrancas } from "@/lib/cobrancas";
 import { hojeSP } from "@/lib/datas";
 
 type Alerta = { nivel: "perigo" | "atencao" | "info"; texto: string; link?: string };
@@ -41,8 +42,8 @@ function Kpi({ titulo, valor, cor, icone, dica }: { titulo: string; valor: numbe
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar, saldos, bk] = await Promise.all([
-    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(), saldosContas(), statusBackup(),
+  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar, saldos, bk, cobrancas] = await Promise.all([
+    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(), saldosContas(), statusBackup(), listarCobrancas(),
   ]);
   const guiaOculto = jar.get("guia")?.value === "oculto";
   const feitos = passos.filter((p) => p.feito).length;
@@ -55,6 +56,27 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   const diaHoje = Number(hojeTxt.slice(8, 10));
   const mesTxt = chaveMes(ano, mes);
   const alertas: Alerta[] = [];
+  // 🤝 compras para outras pessoas: avisa no dia anterior e no dia do vencimento da fatura, e quando já venceu
+  {
+    const abertas = cobrancas.filter((c) => !c.recebido);
+    const porPessoa = (f: (d: number) => boolean) => {
+      const m = new Map<string, { total: number; venc: string; onde: string }>();
+      for (const c of abertas) {
+        const d = diasAte(c.vencimento, hojeTxt);
+        if (!f(d)) continue;
+        const x = m.get(c.pessoa) ?? { total: 0, venc: c.vencimento, onde: c.cartao?.banco || "cartão" };
+        x.total += c.valor; if (c.vencimento < x.venc) x.venc = c.vencimento;
+        m.set(c.pessoa, x);
+      }
+      return [...m.entries()];
+    };
+    for (const [p, x] of porPessoa((d) => d < 0))
+      alertas.push({ nivel: "perigo", texto: `🤝 ${p} está te devendo ${brl(x.total)} (venceu em ${x.venc.slice(8, 10)}/${x.venc.slice(5, 7)}).`, link: "/cobrancas" });
+    for (const [p, x] of porPessoa((d) => d === 0))
+      alertas.push({ nivel: "atencao", texto: `🤝 Hoje vence a fatura do ${x.onde}: cobre ${p} — ${brl(x.total)}.`, link: "/cobrancas" });
+    for (const [p, x] of porPessoa((d) => d === 1))
+      alertas.push({ nivel: "atencao", texto: `🤝 Amanhã vence a fatura do ${x.onde}: cobre ${p} — ${brl(x.total)}.`, link: "/cobrancas" });
+  }
   // backup: avisa se não houve nenhum (automático com sucesso ou baixado) nos últimos 14 dias
   const ultBackup = Math.max(bk.auto?.ok ? Date.parse(bk.auto.quando) : 0, bk.baixado ? Date.parse(bk.baixado) : 0);
   if (bk.auto && !bk.auto.ok) alertas.push({ nivel: "atencao", texto: `O backup automático falhou: ${bk.auto.msg}`, link: "/backup" });
@@ -187,6 +209,15 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             <div className={`font-bold text-base ${pv.saldoPrevisto < 0 ? "text-red-600" : "text-green-700"}`}>{brl(pv.saldoPrevisto)}</div>
           </div>
         </div>
+        {(() => {
+          // o que os amigos te devem com vencimento neste mês: entra como dinheiro que vai voltar
+          const amigos = cobrancas.filter((c) => !c.recebido && c.vencimento.slice(0, 7) === mesTxt).reduce((t, c) => t + c.valor, 0);
+          return amigos > 0 ? (
+            <p className="text-sm mt-3">🤝 Amigos te devem <b>{brl(amigos)}</b> com vencimento neste mês →{" "}
+              saldo previsto contando com isso: <b className={pv.saldoPrevisto + amigos < 0 ? "text-red-600" : "text-green-700"}>{brl(pv.saldoPrevisto + amigos)}</b>{" "}
+              <Link href="/cobrancas" className="underline text-gray-500 text-xs">ver cobranças</Link></p>
+          ) : null;
+        })()}
         {projecao !== null && projecao > 0 && (
           <p className="text-xs text-gray-600 mt-3">
             📈 No ritmo atual, seus gastos variáveis (sem os fixos) devem fechar o mês em torno de <b>{brl(projecao)}</b>.
