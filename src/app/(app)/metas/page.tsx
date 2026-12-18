@@ -1,12 +1,12 @@
 import { depositarMeta, excluirMeta, salvarMeta } from "../acoes";
-import { brl, metas } from "@/lib/financas";
+import { brl, lerMes, metas } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
 
 function mesesAte(prazo: string) {
-  const hoje = new Date();
+  const hoje = lerMes(); // mês atual no horário de São Paulo
   const [a, m] = prazo.split("-").map(Number);
-  return Math.max(0, (a - hoje.getFullYear()) * 12 + (m - 1 - hoje.getMonth()));
+  return Math.max(0, (a - hoje.ano) * 12 + (m - hoje.mes));
 }
 
 export default async function Metas({ searchParams }: { searchParams: Promise<{ editar?: string; erro?: string }> }) {

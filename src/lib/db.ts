@@ -116,8 +116,18 @@ const CARTOES: [number, string, number, number | null, string][] = [
   [6, "Luiza Ouro", 4640, 22, "#0B7831"],
 ];
 
+/**
+ * Versão das tabelas. Sempre que mudar algo em criar() (tabela ou coluna nova), AUMENTE este número:
+ * assim o site roda os comandos abaixo uma vez e, nas próximas partidas, pula direto (1 consulta em vez de ~30).
+ */
+const ESQUEMA = 10;
+
 async function criar() {
   const s = sql();
+  try {
+    const r = await s.query(`SELECT valor FROM config WHERE chave = 'esquema_versao'`);
+    if (r[0]?.valor === String(ESQUEMA)) return; // tabelas já estão em dia
+  } catch { /* banco novo: a tabela config ainda não existe */ }
   await s.query(`CREATE TABLE IF NOT EXISTS cartoes (
     numero INT PRIMARY KEY,
     banco TEXT NOT NULL DEFAULT '',
@@ -209,6 +219,8 @@ async function criar() {
     resumo JSONB,
     conteudo TEXT NOT NULL,
     criado_em TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  // desmarcar o "pago" de um fixo guarda o valor real (do contracheque/extrato) para quando marcar de novo
+  await s.query(`ALTER TABLE fixos_pagos ADD COLUMN IF NOT EXISTS pago BOOLEAN NOT NULL DEFAULT true`);
   // quando o PDF já foi copiado para o backup no Google Drive
   await s.query(`ALTER TABLE documentos ADD COLUMN IF NOT EXISTS enviado_backup TIMESTAMPTZ`);
   // Fixo que cai no "N-ésimo dia útil" (ex.: salário no 5º dia útil)
@@ -256,4 +268,6 @@ async function criar() {
     }
   }
   await s.query(`INSERT INTO config (chave, valor) VALUES ('renda_mensal', '2000') ON CONFLICT (chave) DO NOTHING`);
+  await s.query(`INSERT INTO config (chave, valor) VALUES ('esquema_versao', $1)
+                 ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`, [String(ESQUEMA)]);
 }

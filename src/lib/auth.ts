@@ -81,7 +81,7 @@ export function senhaConfere(digitada: string, esperada: string | undefined) {
 
 export const MAX_ERROS = 5;          // erros seguidos permitidos por aparelho/rede
 const JANELA_MIN = 15;               // ...dentro destes minutos
-const MAX_ERROS_GERAL = 30;          // erros somando todos (protege contra quem troca de IP)
+const MAX_ERROS_GERAL = 30;          // erros somando todos: a partir daqui cada erro demora mais (contra quem troca de IP)
 
 export async function ipDaRequisicao() {
   const h = await headers();
@@ -92,21 +92,21 @@ export async function ipDaRequisicao() {
  * Quantos minutos falta para poder tentar de novo (0 = liberado) e quantas tentativas restam.
  * Só contam os erros depois do último login certo daquele IP.
  */
-export async function situacaoLogin(ip: string): Promise<{ bloqueadoMin: number; restantes: number }> {
-  const [r] = await q<{ erros: number; primeiro: string | null; geral: number; primeiro_geral: string | null }>(
+export async function situacaoLogin(ip: string): Promise<{ bloqueadoMin: number; restantes: number; ataque: boolean }> {
+  const [r] = await q<{ erros: number; primeiro: string | null; geral: number; }>(
     `WITH ult_ok AS (SELECT COALESCE(MAX(quando), 'epoch') AS t FROM login_tentativas WHERE ip=$1 AND ok)
      SELECT
        (SELECT COUNT(*) FROM login_tentativas, ult_ok WHERE ip=$1 AND NOT ok AND quando > ult_ok.t AND quando > now() - make_interval(mins => $2))::int AS erros,
        (SELECT MIN(quando) FROM (SELECT quando FROM login_tentativas, ult_ok WHERE ip=$1 AND NOT ok AND quando > ult_ok.t
           AND quando > now() - make_interval(mins => $2) ORDER BY quando DESC LIMIT $3) x)::text AS primeiro,
-       (SELECT COUNT(*) FROM login_tentativas WHERE NOT ok AND quando > now() - make_interval(mins => $2))::int AS geral,
-       (SELECT MIN(quando) FROM (SELECT quando FROM login_tentativas WHERE NOT ok AND quando > now() - make_interval(mins => $2)
-          ORDER BY quando DESC LIMIT $4) y)::text AS primeiro_geral`,
-    [ip, JANELA_MIN, MAX_ERROS, MAX_ERROS_GERAL]);
+       (SELECT COUNT(*) FROM login_tentativas WHERE NOT ok AND quando > now() - make_interval(mins => $2))::int AS geral`,
+    [ip, JANELA_MIN, MAX_ERROS]);
   const falta = (desde: string | null) => desde ? Math.max(1, Math.ceil((Date.parse(desde) + JANELA_MIN * 60_000 - Date.now()) / 60_000)) : 0;
-  if (r.erros >= MAX_ERROS) return { bloqueadoMin: falta(r.primeiro), restantes: 0 };
-  if (r.geral >= MAX_ERROS_GERAL) return { bloqueadoMin: falta(r.primeiro_geral), restantes: 0 };
-  return { bloqueadoMin: 0, restantes: MAX_ERROS - r.erros };
+  // muitos erros vindos de vários IPs: não trava o login de todo mundo (isso deixaria você de fora também),
+  // só deixa cada senha errada bem mais lenta
+  const ataque = r.geral >= MAX_ERROS_GERAL;
+  if (r.erros >= MAX_ERROS) return { bloqueadoMin: falta(r.primeiro), restantes: 0, ataque };
+  return { bloqueadoMin: 0, restantes: MAX_ERROS - r.erros, ataque };
 }
 
 export async function registrarTentativa(ip: string, ok: boolean) {

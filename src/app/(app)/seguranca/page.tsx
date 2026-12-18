@@ -47,7 +47,7 @@ export default async function Seguranca({ searchParams }: { searchParams: Promis
 
       <section className="card p-4 space-y-1 text-sm">
         <h2 className="font-semibold">Proteção contra senha adivinhada</h2>
-        <p>Depois de <b>5 senhas erradas</b> seguidas, o acesso daquela rede fica bloqueado por <b>15 minutos</b>. Se houver muitas tentativas de redes diferentes ao mesmo tempo, o login inteiro pausa por 15 minutos.</p>
+        <p>Depois de <b>5 senhas erradas</b> seguidas, o acesso daquela rede fica bloqueado por <b>15 minutos</b>. Se houver muitas tentativas de redes diferentes ao mesmo tempo, cada senha errada passa a demorar mais (o login não trava para você).</p>
         <p className="text-gray-600">Últimos 7 dias: <b>{resumo.erros}</b> senha(s) errada(s){resumo.erros > 0 && <> vindas de <b>{resumo.bloqueios}</b> rede(s)</>}.</p>
       </section>
 

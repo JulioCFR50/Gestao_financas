@@ -7,6 +7,7 @@ import {
   rendaConfigurada, resumo,
 } from "@/lib/financas";
 import { statusBackup } from "@/lib/backup";
+import { hojeSP } from "@/lib/datas";
 
 type Alerta = { nivel: "perigo" | "atencao" | "info"; texto: string; link?: string };
 
@@ -48,7 +49,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   const r = resumo(todos, parc, cards, naFatura);
 
   // ---------- Alertas ----------
-  const hojeTxt = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const hojeTxt = hojeSP();
   const hoje = lerMes();
   const ehMesAtual = hoje.ano === ano && hoje.mes === mes;
   const diaHoje = Number(hojeTxt.slice(8, 10));

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { exigirLogin } from "@/lib/auth";
 import { q } from "@/lib/db";
 import { gravarLancamento } from "@/lib/financas";
+import { hojeSP } from "@/lib/datas";
 
 function num(v: FormDataEntryValue | null) {
   let s = String(v ?? "").replace("R$", "").replace(/\s/g, "");
@@ -139,8 +140,10 @@ export async function alternarFixoPago(form: FormData) {
   const id = Number(form.get("id"));
   const mes = String(form.get("mes"));
   if (!/^\d{4}-\d{2}$/.test(mes)) return;
-  const r = await q(`DELETE FROM fixos_pagos WHERE fixo_id=$1 AND mes=$2 RETURNING fixo_id`, [id, mes]);
-  if (!r.length) await q(`INSERT INTO fixos_pagos (fixo_id, mes) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [id, mes]);
+  // marca/desmarca sem perder o valor real que veio do contracheque ou do extrato
+  await q(`INSERT INTO fixos_pagos (fixo_id, mes, pago) VALUES ($1,$2,true)
+           ON CONFLICT (fixo_id, mes) DO UPDATE SET pago = NOT fixos_pagos.pago`, [id, mes]);
+  await q(`DELETE FROM fixos_pagos WHERE fixo_id=$1 AND mes=$2 AND NOT pago AND valor IS NULL`, [id, mes]);
   revalidatePath("/lancamentos");
 }
 
@@ -170,7 +173,7 @@ export async function depositarMeta(form: FormData) {
   const id = Number(form.get("id"));
   if (!(valor > 0)) redirect("/metas?erro=" + encodeURIComponent("Valor inválido"));
   const nome = (await q<{ nome: string }>(`SELECT nome FROM metas WHERE id=$1`, [id]))[0]?.nome ?? "Meta";
-  const data = String(form.get("data") || "") || new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const data = String(form.get("data") || "") || hojeSP();
   await q(`INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, origem, meta_id)
            VALUES ($1,$2,'Poupança',$3,'📈 Investimento','Pix',true,'site',$4)`, [data, `Meta: ${nome}`, valor, id]);
   revalidatePath("/metas");
@@ -225,7 +228,7 @@ export async function ajustarSaldo(form: FormData) {
   await exigirLogin();
   const conta = String(form.get("conta"));
   const valor = Number(String(form.get("saldo") ?? "").replace(/\./g, "").replace(",", "."));
-  const data = String(form.get("data") || new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
+  const data = String(form.get("data") || hojeSP());
   const voltar = String(form.get("voltar") || "/lancamentos");
   if (!["bradesco", "flash"].includes(conta) || !Number.isFinite(valor) || !/^\d{4}-\d{2}-\d{2}$/.test(data))
     redirect(`${voltar}${voltar.includes("?") ? "&" : "?"}erro=${encodeURIComponent("Saldo inválido")}`);

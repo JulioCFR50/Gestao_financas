@@ -4,6 +4,7 @@ import {
   balancoDoAno, brl, codigoCartao, dadosDoMes, lerMes, MESES, metas, nomeCartao, orcamentos, previsao, resumo, saldosContas,
   ORIGEM_FORMA, type Cartao,
 } from "./financas";
+import { hojeSP } from "./datas";
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 40; // margem
@@ -142,6 +143,6 @@ export async function gerarRelatorioPdf(ano?: number, mes?: number): Promise<{ b
   }
 
   const bytes = await pdf.doc.save();
-  const dia = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const dia = hojeSP();
   return { buf: new Uint8Array(bytes), nome: `gestao-relatorio-${dia}.pdf` };
 }

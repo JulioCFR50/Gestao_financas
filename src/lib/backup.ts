@@ -1,6 +1,7 @@
 import { q, transacao, type Comando } from "./db";
 import { filtrosPadrao, gerarExcel } from "./excel";
 import { gerarRelatorioPdf } from "./relatorio";
+import { hojeSP } from "./datas";
 
 /**
  * Backup = todas as tabelas em JSON (os PDFs dos Documentos vão à parte, um arquivo cada).
@@ -9,7 +10,7 @@ import { gerarRelatorioPdf } from "./relatorio";
 const TABELAS = ["cartoes", "categorias", "config", "metas", "fixos", "fixos_pagos", "lancamentos", "parcelados",
   "orcamentos", "regras_categoria", "patrimonio", "saldos"] as const;
 /** Chaves de config que são deste site em funcionamento e não voltam num restore. */
-const CONFIG_LOCAL = ["sessao_versao", "backup_ultimo", "backup_baixado"];
+const CONFIG_LOCAL = ["sessao_versao", "backup_ultimo", "backup_baixado", "esquema_versao"];
 
 export type Backup = {
   app: "gestao-julio"; versao: 1; gerado_em: string;
@@ -28,7 +29,7 @@ export async function gerarBackup(): Promise<Backup> {
   return { app: "gestao-julio", versao: 1, gerado_em: new Date().toISOString(), tabelas, documentos: d.j };
 }
 
-export const nomeBackup = () => `gestao-backup-${new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })}.json`;
+export const nomeBackup = () => `gestao-backup-${hojeSP()}.json`;
 
 /** Resumo para mostrar antes de restaurar. */
 export function contarBackup(b: Backup) {

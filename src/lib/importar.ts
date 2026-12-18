@@ -2,6 +2,7 @@
 import ExcelJS from "exceljs";
 import { q, transacao, type Comando } from "./db";
 import { categorias, diaDoFixo, fixos, pagosDosFixos, type Fixo } from "./financas";
+import { hojeSP } from "./datas";
 
 export type LinhaImport = {
   /** Identificador da linha na prévia */
@@ -116,7 +117,7 @@ async function lerXlsxPorto(buf: ArrayBuffer, nomeArquivo: string): Promise<{ br
   const info: InfoFatura = {};
   const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(nomeArquivo);       // 2027-01-18
   const br = /(\d{2})[-_.](\d{2})[-_.](\d{4})/.exec(nomeArquivo);  // 18-01-2027
-  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const hoje = hojeSP();
   const venc = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : br ? `${br[3]}-${br[2]}-${br[1]}` : hoje;
   if (iso || br) info.mes = `${venc.slice(0, 7)}-01`;
   const out: Bruta[] = [];
@@ -592,7 +593,7 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
       cmds.push({
         text: `WITH f AS (INSERT INTO fixos (descricao, dia, dia_util, tipo, valor, categoria, forma, obs, inicio)
                  VALUES ($1,$2,$3,'Renda',$4,$5,$6,'criado pelo contracheque',$7) RETURNING id)
-               INSERT INTO fixos_pagos (fixo_id, mes, valor) SELECT id, $8, $4 FROM f`,
+               INSERT INTO fixos_pagos (fixo_id, mes, valor, pago) SELECT id, $8, $4, true FROM f`,
         params: [String(nf.descricao).slice(0, 100), Math.min(31, Math.max(1, Number(nf.dia) || 1)), nf.dia_util ? Math.min(22, Number(nf.dia_util)) : null,
           l.valor, l.categoria, forma, `${mesFixo}-01`, mesFixo],
       });
@@ -601,8 +602,8 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
     }
     if (destino.tipo === "conta" && l.fixoId && mesFixo) {
       // marca o fixo como recebido/pago naquele mês, com o valor que realmente caiu
-      cmds.push({ text: `INSERT INTO fixos_pagos (fixo_id, mes, valor) VALUES ($1,$2,$3)
-               ON CONFLICT (fixo_id, mes) DO UPDATE SET valor=EXCLUDED.valor`, params: [Number(l.fixoId), mesFixo, l.valor] });
+      cmds.push({ text: `INSERT INTO fixos_pagos (fixo_id, mes, valor, pago) VALUES ($1,$2,$3,true)
+               ON CONFLICT (fixo_id, mes) DO UPDATE SET valor=EXCLUDED.valor, pago=true`, params: [Number(l.fixoId), mesFixo, l.valor] });
       nFixos++;
       continue;
     }

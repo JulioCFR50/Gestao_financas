@@ -8,6 +8,7 @@ import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas,
   lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas,
 } from "@/lib/financas";
+import { hojeSP } from "@/lib/datas";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export default async function Lancamentos({ searchParams }: {
   };
   const atual = lerMes();
   const hoje = ano === atual.ano && mes === atual.mes
-    ? new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })
+    ? hojeSP()
     : `${ano}-${String(mes).padStart(2, "0")}-01`;
   const formas = opcoesForma(cards);
   // quanto saiu de cada lugar neste mês (cartões pela data da compra + parcelas do mês)
@@ -116,7 +117,7 @@ export default async function Lancamentos({ searchParams }: {
               <input type="hidden" name="voltar" value={link(onde)} />
               <select name="conta" className="campo !w-auto"><option value="flash">🍽️ Flash</option><option value="bradesco">🏦 Bradesco</option></select>
               <input name="saldo" inputMode="decimal" placeholder="Saldo no app, ex.: 156,07" className="campo !w-48" required />
-              <input name="data" type="date" defaultValue={new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })} className="campo !w-auto" />
+              <input name="data" type="date" defaultValue={hojeSP()} className="campo !w-auto" />
               <button className="btn-sec">Ajustar saldo</button>
             </form>
           </div>

@@ -1,4 +1,5 @@
 import { q } from "./db";
+import { hojeSP } from "./datas";
 
 export const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança"] as const;
 export const FORMAS_FIXAS = ["Pix", "Débito", "Dinheiro", "Vale-alimentação"];
@@ -375,7 +376,7 @@ export function fixosComoLancamentos(lista: Fixo[], pagos: PagosFixos, ano: numb
 export async function pagosDosFixos(meses: string[]): Promise<PagosFixos> {
   if (!meses.length) return new Map();
   const r = await q<{ fixo_id: number; mes: string; valor: number | null }>(
-    `SELECT fixo_id, mes, valor::float AS valor FROM fixos_pagos WHERE mes = ANY($1)`, [meses]);
+    `SELECT fixo_id, mes, valor::float AS valor FROM fixos_pagos WHERE mes = ANY($1) AND pago`, [meses]);
   return new Map(r.map((x) => [`${x.fixo_id}|${x.mes}`, x.valor]));
 }
 
@@ -567,7 +568,7 @@ export type SaldoConta = {
  * + o que foi lançado nessa conta depois daquela data, até hoje (lançamentos e fixos marcados como pagos).
  */
 export async function saldosContas(): Promise<SaldoConta[]> {
-  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const hoje = hojeSP();
   const bases = await q<{ conta: string; saldo: number; data: string; origem: string }>(
     `SELECT conta, saldo::float AS saldo, to_char(data,'YYYY-MM-DD') AS data, origem FROM saldos`);
   const lista = await fixos();

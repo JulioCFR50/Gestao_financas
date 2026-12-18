@@ -13,7 +13,8 @@ async function entrar(form: FormData) {
   const ok = senhaConfere(senha, process.env.APP_PASSWORD);
   await registrarTentativa(ip, ok);
   if (!ok) {
-    await new Promise((r) => setTimeout(r, 800)); // atrasa quem tenta várias senhas seguidas
+    // atrasa quem tenta várias senhas seguidas (bem mais quando há tentativas de muitos lugares ao mesmo tempo)
+    await new Promise((r) => setTimeout(r, antes.ataque ? 4000 : 800));
     const depois = await situacaoLogin(ip);
     redirect(depois.bloqueadoMin > 0 ? `/login?bloq=${depois.bloqueadoMin}` : `/login?erro=${depois.restantes}`);
   }
