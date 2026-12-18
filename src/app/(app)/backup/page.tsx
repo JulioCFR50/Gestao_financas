@@ -35,9 +35,13 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
         <div className="flex flex-wrap gap-2 pt-1">
           <a href="/api/backup" className="btn">⬇️ Baixar backup agora (.json)</a>
           <a href="/api/exportar" className="btn-sec">📊 Planilha Excel (para ler)</a>
+          <a href="/api/relatorio" target="_blank" className="btn-sec">📄 Relatório PDF (para ler/imprimir)</a>
           {st.configurado && <form action={enviarAgora}><button className="btn-sec">☁️ Enviar ao Google Drive agora</button></form>}
         </div>
-        <p className="text-xs text-gray-500">O .json é o backup completo, que dá para restaurar. A planilha Excel é para você ler e consultar, não para restaurar. Os PDFs dos Documentos vão para o Google Drive um a um (no backup automático).</p>
+        <p className="text-xs text-gray-500">O .json é o backup completo, que dá para restaurar. A planilha Excel e o relatório PDF são para ler, consultar e imprimir — não servem para restaurar. No backup automático vão os três para o Google Drive, mais os PDFs dos Documentos (um a um).</p>
+        {st.auto?.msg.includes("atualize o código do script") && (
+          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">⚠️ Para o Drive receber também a <b>planilha Excel</b> e o <b>relatório PDF</b>, troque o código do seu script no Google pelo novo (abaixo, em “Configurar”, passo 2 — mantenha o seu segredo na 3ª linha) e publique de novo: <b>Implantar → Gerenciar implantações → ✏️ → Versão: Nova versão → Implantar</b>. O link não muda.</p>
+        )}
       </section>
 
       <details className="card p-4" open={!st.configurado}>
@@ -56,7 +60,7 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
             </ul></li>
           <li>Em <b>Deployments → ⋯ → Redeploy</b>. Volte aqui e clique em <b>“Enviar ao Google Drive agora”</b> para testar: deve aparecer a pasta <b>“Gestão Julio - Backups”</b> no seu Drive.</li>
         </ol>
-        <p className="text-xs text-gray-500 mt-3">Depois disso, todo domingo às 6h o site manda sozinho uma cópia; o Drive guarda as 12 mais recentes (cerca de 3 meses). O “Qualquer pessoa” só permite <i>enviar</i> para o script, e ele recusa quem não tiver o segredo — ninguém consegue ler seus arquivos por ali.</p>
+        <p className="text-xs text-gray-500 mt-3">Depois disso, todo domingo às 6h o site manda sozinho: o backup .json (o Drive guarda os 4 mais recentes, cerca de 1 mês), a planilha Excel e o relatório PDF (só a versão mais recente de cada — as antigas vão para a lixeira do Drive). O “Qualquer pessoa” só permite <i>enviar</i> para o script, e ele recusa quem não tiver o segredo — ninguém consegue ler seus arquivos por ali.</p>
       </details>
 
       <details className="card p-4">

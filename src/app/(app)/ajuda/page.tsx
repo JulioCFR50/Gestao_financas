@@ -142,7 +142,7 @@ export default function Ajuda() {
       </Secao>
 
       <Secao id="backup" titulo="💾 Backup" link="/backup">
-        <p>Cópia de todos os seus dados. <b>Automático:</b> depois de configurado uma vez, todo domingo às 6h o site manda uma cópia para a pasta “Gestão Julio - Backups” do seu Google Drive (guarda as 12 últimas, e os PDFs dos Documentos também). <b>Manual:</b> “Baixar backup agora” gera um arquivo .json no seu aparelho.</p>
+        <p>Cópia de todos os seus dados. <b>Automático:</b> depois de configurado uma vez, todo domingo às 6h o site manda uma cópia para a pasta “Gestão Julio - Backups” do seu Google Drive (o backup .json — guarda os 4 últimos —, uma planilha Excel e um relatório PDF para ler, além dos PDFs dos Documentos). <b>Manual:</b> “Baixar backup agora” gera um arquivo .json no seu aparelho.</p>
         <p><b>Restaurar</b> troca todos os dados atuais pelos do arquivo (pede para digitar RESTAURAR; se der erro, nada muda). O painel avisa quando faz mais de 2 semanas sem backup.</p>
       </Secao>
 

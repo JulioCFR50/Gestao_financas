@@ -1,4 +1,6 @@
 import { q, transacao, type Comando } from "./db";
+import { filtrosPadrao, gerarExcel } from "./excel";
+import { gerarRelatorioPdf } from "./relatorio";
 
 /**
  * Backup = todas as tabelas em JSON (os PDFs dos Documentos vão à parte, um arquivo cada).
@@ -77,12 +79,16 @@ async function registrar(ok: boolean, msg: string) {
   await q(`INSERT INTO config (chave, valor) VALUES ('backup_ultimo', $1) ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`, [v]);
 }
 
-async function postar(url: string, corpo: object) {
+/** Quantas cópias o Drive guarda de cada tipo (as mais antigas vão para a lixeira). */
+export const MANTER = { dados: 4, excel: 1, pdf: 1 };
+
+async function postar(url: string, corpo: object): Promise<any> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), redirect: "follow" });
   const txt = await r.text();
   let j: any = null;
   try { j = JSON.parse(txt); } catch { /* o Google devolveu uma página: script não publicado como "Qualquer pessoa" */ }
   if (!r.ok || !j?.ok) throw new Error(j?.erro || `o Google respondeu ${r.status}${j ? "" : " (confira se o script foi implantado como App da Web com acesso para Qualquer pessoa)"}`);
+  return j;
 }
 
 /** Manda o backup dos dados + os PDFs ainda não enviados para a pasta do Google Drive. */
@@ -91,7 +97,18 @@ export async function enviarBackupAutomatico(): Promise<{ ok: boolean; msg: stri
   if (!url || !segredo) return { ok: false, msg: "Backup automático não configurado (faltam BACKUP_URL e BACKUP_SEGREDO na Vercel)." };
   try {
     const b = await gerarBackup();
-    await postar(url, { segredo, tipo: "dados", nome: nomeBackup(), conteudo: JSON.stringify(b) });
+    const resp = await postar(url, { segredo, tipo: "dados", nome: nomeBackup(), conteudo: JSON.stringify(b), manter: MANTER.dados });
+    // planilha e relatório em PDF (para ler): o Drive fica só com a versão mais recente de cada
+    let extras = "";
+    if (Number(resp?.versao) >= 2) {
+      const xl = await gerarExcel(filtrosPadrao());
+      await postar(url, { segredo, tipo: "arquivo", nome: xl.nome, prefixo: "gestao-julio_", manter: MANTER.excel,
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: Buffer.from(xl.buf).toString("base64") });
+      const pdf = await gerarRelatorioPdf();
+      await postar(url, { segredo, tipo: "arquivo", nome: pdf.nome, prefixo: "gestao-relatorio-", manter: MANTER.pdf,
+        mime: "application/pdf", base64: Buffer.from(pdf.buf).toString("base64") });
+      extras = ", planilha Excel e relatório PDF";
+    } else extras = " (atualize o código do script no Google para receber também a planilha e o PDF — veja em Backup)";
     // PDFs: um por vez, só os que ainda não foram (no máximo 15 por execução, para não estourar o tempo)
     const docs = await q<{ id: number; nome: string; mime: string; competencia: string | null; tipo: string; conteudo: string }>(
       `SELECT id, nome, mime, competencia, tipo, conteudo FROM documentos WHERE enviado_backup IS NULL ORDER BY id LIMIT 15`);
@@ -100,7 +117,7 @@ export async function enviarBackupAutomatico(): Promise<{ ok: boolean; msg: stri
       await q(`UPDATE documentos SET enviado_backup = now() WHERE id=$1`, [d.id]);
     }
     const n = Object.values(contarBackup(b)).reduce((a, x) => a + x, 0);
-    const msg = `Backup enviado ao Google Drive: ${n} registros${docs.length ? ` e ${docs.length} documento(s) novo(s)` : ""}.`;
+    const msg = `Backup enviado ao Google Drive: ${n} registros${docs.length ? `, ${docs.length} documento(s) novo(s)` : ""}${extras}.`;
     await registrar(true, msg);
     return { ok: true, msg };
   } catch (e: any) {

@@ -1,9 +1,8 @@
-/** Código do Google Apps Script que recebe o backup e guarda no Google Drive do usuário. */
-export const SCRIPT_DRIVE = `// Gestão Julio — recebe o backup semanal do site e guarda no seu Google Drive.
+/** Código do Google Apps Script que recebe o backup e guarda no Google Drive do usuário (versão 2). */
+export const SCRIPT_DRIVE = `// Gestão Julio — recebe o backup semanal do site e guarda no seu Google Drive. (versão 2)
 // 1) Troque o texto abaixo pelo MESMO valor de BACKUP_SEGREDO que você colocou na Vercel.
 const SEGREDO = 'COLE_AQUI_O_BACKUP_SEGREDO';
 const PASTA = 'Gestão Julio - Backups';
-const MANTER = 12; // quantos backups de dados guardar (os mais antigos vão para a lixeira)
 
 function doPost(e) {
   try {
@@ -11,14 +10,19 @@ function doPost(e) {
     if (d.segredo !== SEGREDO) return resposta({ ok: false, erro: 'segredo não confere' });
     const raiz = pasta(PASTA, DriveApp.getRootFolder());
     if (d.tipo === 'dados') {
+      // backup completo (.json), o que serve para restaurar
       raiz.createFile(Utilities.newBlob(d.conteudo, 'application/json', d.nome));
-      limpar(raiz);
+      limpar(raiz, 'gestao-backup-', d.manter || 4);
+    } else if (d.tipo === 'arquivo') {
+      // planilha Excel e relatório PDF: fica só a versão mais recente
+      raiz.createFile(Utilities.newBlob(Utilities.base64Decode(d.base64), d.mime, d.nome));
+      limpar(raiz, d.prefixo, d.manter || 1);
     } else if (d.tipo === 'documento') {
       const docs = pasta('Documentos', raiz);
       if (!docs.getFilesByName(d.nome).hasNext())
         docs.createFile(Utilities.newBlob(Utilities.base64Decode(d.base64), d.mime, d.nome));
     }
-    return resposta({ ok: true });
+    return resposta({ ok: true, versao: 2 });
   } catch (err) {
     return resposta({ ok: false, erro: String(err) });
   }
@@ -29,15 +33,16 @@ function pasta(nome, dentro) {
   return it.hasNext() ? it.next() : dentro.createFolder(nome);
 }
 
-function limpar(raiz) {
+// manda para a lixeira as cópias mais antigas que começam com "prefixo", deixando as "manter" mais novas
+function limpar(raiz, prefixo, manter) {
   const arquivos = [];
   const it = raiz.getFiles();
   while (it.hasNext()) {
     const f = it.next();
-    if (f.getName().indexOf('gestao-backup-') === 0) arquivos.push(f);
+    if (f.getName().indexOf(prefixo) === 0) arquivos.push(f);
   }
   arquivos.sort((a, b) => b.getDateCreated() - a.getDateCreated());
-  arquivos.slice(MANTER).forEach((f) => f.setTrashed(true));
+  arquivos.slice(manter).forEach((f) => f.setTrashed(true));
 }
 
 function resposta(o) {
