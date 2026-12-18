@@ -107,6 +107,15 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
             )}
           </div>
 
+          {previa.info?.saldo?.conta && (
+            <div className="card p-3 text-sm bg-orange-50 border border-orange-200">
+              💰 Saldo no extrato: <b>{brl(previa.info.saldo.valor)}</b> em {previa.info.saldo.data.split("-").reverse().join("/")}
+              {previa.info.saldo.atualizado
+                ? <> — guardado como saldo atual do {previa.info.saldo.conta === "flash" ? "Flash" : "Bradesco"} no site.</>
+                : <> — o site já tem um saldo mais recente, então manteve o que estava.</>}
+            </div>
+          )}
+
           {previa.info?.contracheque && (
             <div className="card p-3 text-sm bg-blue-50 border border-blue-200 space-y-1">
               <p>💼 Contracheque de <b>{new Date(previa.info.contracheque.competencia + "-15T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</b>

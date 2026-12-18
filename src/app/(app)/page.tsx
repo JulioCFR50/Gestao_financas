@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import Dica from "@/components/Dica";
 import { alternarGuia } from "./guia-acoes";
 import {
-  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, progressoGuia, projecaoVariaveis,
+  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, progressoGuia, projecaoVariaveis, saldosContas,
   rendaConfigurada, resumo,
 } from "@/lib/financas";
 
@@ -39,8 +39,8 @@ function Kpi({ titulo, valor, cor, icone, dica }: { titulo: string; valor: numbe
 export default async function Painel({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const { ano, mes } = lerMes(m);
-  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar] = await Promise.all([
-    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(),
+  const [{ cards, lanc: soLanc, parc, todos, fixosMes, naFatura }, renda, listaMetas, limites, passos, jar, saldos] = await Promise.all([
+    dadosDoMes(ano, mes), rendaConfigurada(), metas(), orcamentos(), progressoGuia(), cookies(), saldosContas(),
   ]);
   const guiaOculto = jar.get("guia")?.value === "oculto";
   const feitos = passos.filter((p) => p.feito).length;
@@ -151,6 +151,18 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         <Kpi titulo="Saldo do mês" valor={r.saldo} cor="linear-gradient(135deg,#3a3f4b,#1f232b)" icone="💲"
           dica={<><b>Entradas − Saídas − Investido.</b> Positivo: sobrou dinheiro no mês. Negativo: gastou mais do que entrou.</>} />
       </section>
+
+      {saldos.some((x) => x.atual != null) && (
+        <section className="card px-4 py-2.5 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+          <span className="text-gray-500 flex items-center gap-1.5">💰 Saldo nas contas agora
+            <Dica>Dinheiro que está em cada conta hoje: o saldo do último extrato importado (ou ajustado à mão em Lançamentos) + o que foi lançado nela depois. É diferente de “Entradas do mês”, que soma só o que entrou neste mês.</Dica></span>
+          {saldos.filter((x) => x.atual != null).map((x) => (
+            <Link key={x.conta} href={`/lancamentos?onde=${x.conta}#lista`} className="hover:underline">
+              {x.icone} {x.nome} <b className={x.atual! < 0 ? "text-red-700" : "text-green-700"}>{brl(x.atual!)}</b>
+            </Link>
+          ))}
+        </section>
+      )}
 
       <section className="card p-4">
         <div className="flex flex-wrap justify-between items-baseline gap-2">

@@ -167,6 +167,8 @@ export default function Ajuda() {
             <dd>Não. Na segunda vez as linhas aparecem como “já existe” e ficam desmarcadas.</dd></div>
           <div><dt className="font-semibold">O salário aparece em dobro.</dt>
             <dd>Use o fixo (ou o contracheque) para o salário. Se uma linha do extrato for o salário, ela aparece como “já existe” ou “confirma fixo”. Se estiver errado, desmarque a linha ou toque em “não é esse fixo”.</dd></div>
+          <div><dt className="font-semibold">O saldo do Flash (ou do Bradesco) no app é diferente do site.</dt>
+            <dd>“Entradas do mês” mostra só o que entrou <b>neste mês</b> (ex.: o crédito de R$ 120 de dezembro). O dinheiro que está na conta agora aparece em <b>💰 Saldo nas contas</b>, no painel e em Lançamentos. Ele vem do saldo do último extrato importado mais o que foi lançado depois. Importe o extrato de novo, ou use “Ajustar saldo” em Lançamentos, para acertar com o app.</dd></div>
           <div><dt className="font-semibold">Errei a categoria de uma importação.</dt>
             <dd>Edite o lançamento (✏️). Na próxima importação, escolha a categoria certa na prévia: o site passa a lembrar dela.</dd></div>
           <div><dt className="font-semibold">Esqueci a senha.</dt>

@@ -40,6 +40,8 @@ export type InfoFatura = {
   fechamentoCadastrado?: number | null;
   /** Resumo do contracheque, quando o arquivo é o recibo de pagamento */
   contracheque?: Contracheque;
+  /** Saldo final informado no extrato da conta (Bradesco/Flash) */
+  saldo?: { valor: number; data: string; conta?: string; atualizado?: boolean };
   /** PDF do contracheque guardado em Documentos */
   documento?: { id: number; novo: boolean };
 };
@@ -197,10 +199,11 @@ function dividir(linha: string, sep: string) {
 }
 
 /** CSV de extrato (Bradesco e parecidos): Data; Histórico/Descrição; [Docto]; Crédito; Débito  — ou uma coluna Valor com sinal. */
-function lerCsv(txt: string): Bruta[] {
+function lerCsv(txt: string): { brutas: Bruta[]; saldo?: { valor: number; data: string } } {
   const linhas = txt.split(/\r?\n/);
   const out: Bruta[] = [];
-  let cols: { data: number; texto: number; doc: number; cred: number; deb: number; valor: number } | null = null;
+  const saldos: { data: string; valor: number; i: number }[] = [];
+  let cols: { data: number; texto: number; doc: number; cred: number; deb: number; valor: number; saldo: number } | null = null;
   let sep = ";";
   for (const bruta of linhas) {
     if (!cols) {
@@ -214,7 +217,7 @@ function lerCsv(txt: string): Bruta[] {
         if (iData >= 0 && iTexto >= 0 && ((iCred >= 0 && iDeb >= 0) || iValor >= 0)) {
           sep = sp;
           cols = { data: iData, texto: iTexto, doc: t.findIndex((c) => c.startsWith("docto") || c.startsWith("documento")),
-                   cred: iCred, deb: iDeb, valor: iValor };
+                   cred: iCred, deb: iDeb, valor: iValor, saldo: t.findIndex((c) => c.startsWith("saldo")) };
           break;
         }
       }
@@ -235,8 +238,19 @@ function lerCsv(txt: string): Bruta[] {
     if (valor === null || !texto) continue;
     const doc = cols.doc >= 0 ? c[cols.doc] : "";
     out.push({ data, texto, valor, parcelaAtual: 1, parcelas: 1, doc });
+    const sd = cols.saldo >= 0 ? lerNumero(c[cols.saldo]) : null;
+    if (sd !== null) saldos.push({ data, valor: sd, i: saldos.length });
   }
-  return out;
+  // saldo final = o da movimentação mais recente (o Flash lista do mais novo para o mais antigo; o Bradesco, ao contrário)
+  let saldo: { valor: number; data: string } | undefined;
+  if (saldos.length) {
+    const desc = saldos[0].data > saldos[saldos.length - 1].data;
+    const max = saldos.reduce((m, s) => (s.data > m ? s.data : m), "");
+    const doDia = saldos.filter((s) => s.data === max);
+    const ult = desc ? doDia[0] : doDia[doDia.length - 1];
+    saldo = { valor: ult.valor, data: ult.data };
+  }
+  return { brutas: out, saldo };
 }
 
 /** Descrições genéricas do banco (não identificam o estabelecimento): não servem para lembrar categoria. */
@@ -368,14 +382,18 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
   let info: InfoFatura = {};
   if (nome.endsWith(".xlsx")) ({ brutas, info } = await lerXlsxItau(buf));
   else if (nome.endsWith(".ofx") || nome.endsWith(".qfx")) brutas = lerOfx(decodificar(buf));
-  else if (nome.endsWith(".csv") || nome.endsWith(".txt")) brutas = lerCsv(decodificar(buf));
+  else if (nome.endsWith(".csv") || nome.endsWith(".txt")) {
+    const r = lerCsv(decodificar(buf));
+    brutas = r.brutas;
+    if (r.saldo && destino.tipo === "conta") info = { ...info, saldo: r.saldo };
+  }
   else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú), o extrato em .ofx ou .csv (Bradesco, Flash) ou o contracheque em .pdf.");
   if (!brutas.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é a fatura/extrato exportado pelo banco.");
 
   if (destino.tipo === "cartao") {
     const r = await q<{ fechamento: number | null }>(`SELECT fechamento FROM cartoes WHERE numero=$1`, [destino.cartao]);
     info.fechamentoCadastrado = r[0]?.fechamento ?? null;
-  } else info = {};
+  } else info = info.saldo ? { saldo: info.saldo } : {};   // extrato de conta: só o saldo interessa
   const cats = (await categorias()).map((c) => c.nome);
   const aprendidas = new Map(
     (await q<{ chave: string; categoria: string; tipo: string }>(`SELECT chave, categoria, tipo FROM regras_categoria`))

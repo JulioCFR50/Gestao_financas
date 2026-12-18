@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { exigirLogin } from "@/lib/auth";
 import { gravarImportacao, prepararPrevia, type Destino, type InfoFatura, type LinhaImport } from "@/lib/importar";
 import { guardarDocumento } from "@/lib/documentos";
+import { contaDaForma, gravarSaldoExtrato } from "@/lib/financas";
 
 export type EstadoImport = {
   erro?: string;
@@ -31,6 +32,15 @@ export async function analisarArquivo(_: EstadoImport, form: FormData): Promise<
   try {
     const buf = await arq.arrayBuffer();
     const { linhas, info } = await prepararPrevia(arq.name, buf, destino);
+    if (info.saldo && destino.tipo === "conta") {
+      // o extrato traz o saldo final da conta: guarda para o site mostrar o saldo real (Bradesco / Flash)
+      const conta = contaDaForma(destino.forma);
+      if (conta) {
+        info.saldo.conta = conta;
+        try { info.saldo.atualizado = await gravarSaldoExtrato(conta, info.saldo.valor, info.saldo.data); } catch { /* segue */ }
+        revalidatePath("/"); revalidatePath("/lancamentos");
+      }
+    }
     if (info.contracheque) {
       // guarda o PDF do contracheque em Documentos (o mesmo arquivo não duplica)
       try {

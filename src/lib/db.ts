@@ -164,6 +164,10 @@ async function criar() {
     mes TEXT NOT NULL,
     PRIMARY KEY (fixo_id, mes)
   )`);
+  // Saldo de cada conta (Bradesco, Flash) informado pelo último extrato importado ou ajustado à mão
+  await s.query(`CREATE TABLE IF NOT EXISTS saldos (
+    conta TEXT PRIMARY KEY, saldo NUMERIC(12,2) NOT NULL, data DATE NOT NULL,
+    origem TEXT NOT NULL DEFAULT 'extrato', atualizado TIMESTAMPTZ NOT NULL DEFAULT now())`);
   // Arquivos guardados (contracheques, informes…). Conteúdo em base64 para funcionar igual no Neon e no Postgres local.
   await s.query(`CREATE TABLE IF NOT EXISTS documentos (
     id SERIAL PRIMARY KEY,

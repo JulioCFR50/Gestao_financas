@@ -3,10 +3,10 @@ import FormLancamento, { type Inicial } from "./FormLancamento";
 import FormaPag from "@/components/FormaPag";
 import Dica from "@/components/Dica";
 import { contrachequesDe } from "@/lib/documentos";
-import { alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
+import { ajustarSaldo, alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas,
-  lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId,
+  lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas,
 } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +27,10 @@ export default async function Lancamentos({ searchParams }: {
   if (inicial && !sp.m) sp.m = inicial.data.slice(0, 7);
   const { ano, mes } = lerMes(sp.m);
   const mesAnt = mesVizinho(ano, mes, -1);
-  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas, ccs] = await Promise.all([
-    dadosDoMes(ano, mes), categorias(), metas(), contrachequesDe([mesAnt, chaveMes(ano, mes)]),
+  const [{ cards, lanc, parc, fixosMes }, cats, listaMetas, ccs, saldos] = await Promise.all([
+    dadosDoMes(ano, mes), categorias(), metas(), contrachequesDe([mesAnt, chaveMes(ano, mes)]), saldosContas(),
   ]);
+  const saldoDe = (chave: string) => saldos.find((s) => s.conta === chave);
   // 📎 contracheque ligado ao fixo: adiantamento = competência deste mês; salário = competência do mês anterior
   const docDoFixo = (desc: string, tipo: string) => {
     if (tipo !== "Renda") return null;
@@ -94,10 +95,32 @@ export default async function Lancamentos({ searchParams }: {
               className={`rounded-xl border p-2.5 hover:bg-gray-50 ${onde === r.chave ? "ring-2 ring-offset-1" : ""}`}
               style={{ borderLeft: `4px solid ${r.cor}`, ...(onde === r.chave ? { ["--tw-ring-color" as string]: r.cor } : {}) }}>
               <div className="text-xs text-gray-500">{r.icone} {r.nome}</div>
-              <div className="font-semibold">{brl(r.valor)}</div>
+              <div className="font-semibold">{brl(r.valor)} <span className="text-xs font-normal text-gray-400">saiu no mês</span></div>
+              {(() => { const s = saldoDe(r.chave); return s?.atual != null
+                ? <div className="text-xs mt-0.5" title={`Saldo do extrato em ${s.base!.data.split("-").reverse().join("/")}: ${brl(s.base!.saldo)}${s.depois ? ` · lançado depois: ${brl(s.depois)}` : ""}`}>
+                    💰 saldo <b className={s.atual < 0 ? "text-red-700" : "text-green-700"}>{brl(s.atual)}</b></div>
+                : null; })()}
             </Link>
           ))}
         </div>
+        <details className="mt-2 text-xs text-gray-600">
+          <summary className="cursor-pointer select-none">💰 Saldo das contas: como funciona / ajustar</summary>
+          <div className="mt-2 space-y-2">
+            <p>“Saiu no mês” é só o que foi gasto neste mês. O <b>saldo</b> é o dinheiro que está na conta agora: o saldo do último extrato importado (Bradesco ou Flash) + o que você lançou nessa conta depois daquela data. Importe o extrato de vez em quando para ele ficar exato.</p>
+            <ul className="list-disc pl-5">
+              {saldos.map((s) => <li key={s.conta}>{s.icone} {s.nome}: {s.base
+                ? <>extrato/ajuste de {s.base.data.split("-").reverse().join("/")} = {brl(s.base.saldo)}{s.depois ? <> · depois disso: {brl(s.depois)}</> : null} → <b>{brl(s.atual ?? 0)}</b></>
+                : <>sem saldo ainda (importe um extrato ou ajuste abaixo)</>}</li>)}
+            </ul>
+            <form action={ajustarSaldo} className="flex flex-wrap gap-2 items-end">
+              <input type="hidden" name="voltar" value={link(onde)} />
+              <select name="conta" className="campo !w-auto"><option value="flash">🍽️ Flash</option><option value="bradesco">🏦 Bradesco</option></select>
+              <input name="saldo" inputMode="decimal" placeholder="Saldo no app, ex.: 156,07" className="campo !w-48" required />
+              <input name="data" type="date" defaultValue={new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })} className="campo !w-auto" />
+              <button className="btn-sec">Ajustar saldo</button>
+            </form>
+          </div>
+        </details>
       </section>
 
       {sp.ok && <p className="card p-3 text-green-700">✅ {sp.ok}</p>}

@@ -218,3 +218,19 @@ export async function salvarOrcamentos(form: FormData) {
   revalidatePath("/");
   redirect(`/orcamento?m=${String(form.get("m") ?? "")}&ok=1`);
 }
+
+
+/** Ajuste manual do saldo de uma conta (Bradesco / Flash), conferido no app do banco. */
+export async function ajustarSaldo(form: FormData) {
+  await exigirLogin();
+  const conta = String(form.get("conta"));
+  const valor = Number(String(form.get("saldo") ?? "").replace(/\./g, "").replace(",", "."));
+  const data = String(form.get("data") || new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
+  const voltar = String(form.get("voltar") || "/lancamentos");
+  if (!["bradesco", "flash"].includes(conta) || !Number.isFinite(valor) || !/^\d{4}-\d{2}-\d{2}$/.test(data))
+    redirect(`${voltar}${voltar.includes("?") ? "&" : "?"}erro=${encodeURIComponent("Saldo inválido")}`);
+  await q(`INSERT INTO saldos (conta, saldo, data, origem) VALUES ($1,$2,$3,'manual')
+           ON CONFLICT (conta) DO UPDATE SET saldo=EXCLUDED.saldo, data=EXCLUDED.data, origem='manual', atualizado=now()`, [conta, valor, data]);
+  revalidatePath("/"); revalidatePath("/lancamentos");
+  redirect(`${voltar}${voltar.includes("?") ? "&" : "?"}ok=${encodeURIComponent("Saldo atualizado")}`);
+}
