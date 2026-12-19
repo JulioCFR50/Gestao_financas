@@ -107,6 +107,7 @@ npm run dev                  # http://localhost:3000
 ## Histórico de atualizações
 
 **18/12/2026**
+- Extrato do **Bradesco em PDF** (`lerPdfBradesco`): crédito/débito pela variação do saldo, nome de quem recebeu/pagou (DES:/REM:), casamento pelo nº do documento, completa a descrição dos lançamentos sem nome, Pix para o emissor do cartão ou para o próprio titular vira Transferência.
 - `lancamentos.competencia` (esquema 14): a entrada conta no mês informado. Crédito do Flash do dia 25 em diante vai automaticamente para o mês seguinte (na importação e na migração dos que já existem).
 - Tipo **Transferência** (não conta como gasto/entrada). Pix que paga a fatura é reconhecido pelo “Pagamento PIX” da fatura (tabela `pagamentos_fatura`, esquema 13) ou pelo total da fatura igual. Há uma revisão dos já lançados em `/importar`.
 - **Financiamentos** (`/financiamentos`): leitura do boleto em PDF (linha digitável + “Parcela N de M”), progresso, saldo devedor e encerramento. É um fixo com `parcelas`, `parcela_inicio` e `contrato` (esquema 12). Pagamentos já lançados viram parcela paga, e a dívida aparece em Patrimônio.

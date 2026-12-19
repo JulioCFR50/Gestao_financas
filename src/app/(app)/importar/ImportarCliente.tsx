@@ -46,11 +46,11 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
     : destino ? `Conta (${destino.forma})` : "";
 
   if (resultado.gravado) {
-    const { nLanc, nParc, nFixos = 0, nTransf = 0 } = resultado.gravado;
+    const { nLanc, nParc, nFixos = 0, nTransf = 0, nNomes = 0 } = resultado.gravado;
     return (
       <div className="card p-6 space-y-3">
         <h2 className="text-xl font-semibold text-green-700">✅ Importação concluída</h2>
-        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados{nFixos > 0 ? `, e ${nFixos} fixo(s) confirmados com o valor real` : ""}{nTransf > 0 ? `. ${nTransf} Pix do banco que pagavam esta fatura viraram 🔁 Transferência (não contam mais em dobro)` : ""}. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
+        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados{nFixos > 0 ? `, e ${nFixos} fixo(s) confirmados com o valor real` : ""}{nNomes > 0 ? `. ${nNomes} lançamento(s) que já existiam ganharam o nome de quem recebeu/pagou` : ""}{nTransf > 0 ? `. ${nTransf} Pix de pagamento de fatura viraram 🔁 Transferência (não contam mais em dobro)` : ""}. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
         <div className="flex gap-2">
           <Link href="/" className="btn">Ver painel</Link>
           <a href="/importar" className="btn-sec">Importar outro arquivo</a>
@@ -65,7 +65,7 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
         <div>
           <label className="rotulo">Arquivo da fatura, extrato ou contracheque</label>
           <input name="arquivo" type="file" accept=".xlsx,.ofx,.qfx,.csv,.txt,.pdf" required className="campo py-1.5" />
-          <p className="text-xs text-gray-500 mt-1">Aceita: faturas do Itaú/Credicard e Porto Seguro (.xlsx) e do Mercado Pago (.pdf), extratos do Bradesco e do Flash (.csv), extratos .ofx (quase todos os bancos) e o contracheque (.pdf — nele o "Esse arquivo é de" não importa; na fatura do Mercado Pago escolha o cartão).</p>
+          <p className="text-xs text-gray-500 mt-1">Aceita: faturas do Itaú/Credicard e Porto Seguro (.xlsx) e do Mercado Pago (.pdf), extrato do Bradesco em PDF (o melhor: traz para quem foi cada Pix) ou .csv, extrato do Flash (.csv), extratos .ofx (quase todos os bancos) e o contracheque (.pdf — nele o "Esse arquivo é de" não importa; na fatura do Mercado Pago escolha o cartão).</p>
         </div>
         <div>
           <label className="rotulo">Esse arquivo é de</label>
@@ -198,7 +198,9 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
                         : l.fixoNovo
                         ? <span className="text-blue-700" title={l.motivo}>➕ novo fixo<br /><span className="text-gray-500">{l.fixoNome}</span></span>
                         : <span className="text-green-700">novo</span>)}
-                      {l.situacao === "duplicado" && <span className="text-amber-700" title={l.motivo}>já existe</span>}
+                      {l.situacao === "duplicado" && (l.enriquecerId
+                        ? <span className="text-blue-700" title={l.motivo}>já existe · ✏️ ganha o nome{l.enriquecer?.transferencia ? " · 🔁 vira Transferência" : ""}</span>
+                        : <span className="text-amber-700" title={l.motivo}>já existe</span>)}
                       {l.situacao === "ignorado" && <span className="text-gray-500" title={l.motivo}>{l.motivo}</span>}
                     </td>
                   </tr>
@@ -210,12 +212,14 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
           <div className="flex flex-wrap items-center gap-3">
             {(() => {
               // pagamentos da fatura: mesmo sem nada novo para importar, vale gravar para transformar o Pix do banco em Transferência
-              const nPag = linhas.filter((l) => l.transfId).length;
-              const nGuardar = linhas.filter((l) => l.pagFatura).length;
+              const nPag = linhas.filter((l) => l.transfId || l.enriquecer?.transferencia).length;
+              const nNomes = linhas.filter((l) => l.enriquecerId).length;
+              const nGuardar = linhas.filter((l) => l.pagFatura).length + nNomes;
               return (
                 <button className="btn" disabled={gravando || (marcadas.length === 0 && nGuardar === 0)}>
                   {gravando ? "Gravando…"
-                    : marcadas.length > 0 ? `Importar ${marcadas.length} lançamento(s)${nPag ? ` e acertar ${nPag} Pix` : ""}`
+                    : marcadas.length > 0 ? `Importar ${marcadas.length} lançamento(s)${nNomes ? `, dar nome a ${nNomes}` : ""}${nPag ? ` e acertar ${nPag} Pix` : ""}`
+                    : nNomes ? `Dar nome a ${nNomes} lançamento(s) já existentes${nPag ? ` e acertar ${nPag} Pix de fatura` : ""}`
                     : nPag ? `Acertar ${nPag} Pix de pagamento (virar 🔁 Transferência)` : "Guardar os pagamentos desta fatura"}
                 </button>
               );

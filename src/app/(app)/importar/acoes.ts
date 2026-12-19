@@ -12,7 +12,7 @@ export type EstadoImport = {
   destino?: Destino;
   linhas?: LinhaImport[];
   info?: InfoFatura;
-  gravado?: { nLanc: number; nParc: number; nFixos?: number; nTransf?: number };
+  gravado?: { nLanc: number; nParc: number; nFixos?: number; nTransf?: number; nNomes?: number };
 };
 
 function lerDestino(v: string): Destino {
@@ -31,7 +31,9 @@ export async function analisarArquivo(_: EstadoImport, form: FormData): Promise<
   let destino: Destino = lerDestino(String(form.get("destino") ?? ""));
   try {
     const buf = await arq.arrayBuffer();
-    const { linhas, info } = await prepararPrevia(arq.name, buf, destino);
+    const previa = await prepararPrevia(arq.name, buf, destino);
+    const { linhas, info } = previa;
+    if (previa.destino) destino = previa.destino; // ex.: extrato do Bradesco em PDF vai sempre para a conta
     if (info.saldo && destino.tipo === "conta") {
       // o extrato traz o saldo final da conta: guarda para o site mostrar o saldo real (Bradesco / Flash)
       const conta = contaDaForma(destino.forma);

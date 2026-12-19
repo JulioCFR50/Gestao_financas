@@ -34,6 +34,9 @@ export type LinhaImport = {
   transfId?: number;
   /** Mês em que a entrada conta (AAAA-MM), quando é o crédito do mês seguinte */
   competencia?: string;
+  /** Lançamento já existente que vai receber o nome de quem recebeu/pagou (extrato em PDF) */
+  enriquecerId?: number;
+  enriquecer?: { descricao: string; categoria: string; transferencia: boolean };
 };
 
 export type Destino = { tipo: "cartao"; cartao: number } | { tipo: "conta"; forma: string };
@@ -114,7 +117,7 @@ const valorCelula = (c: ExcelJS.CellValue): unknown => {
 
 // ---------------------------------------------------------------- leitores
 
-type Bruta = { data: string; texto: string; valor: number; parcelaAtual: number; parcelas: number; doc?: string };
+type Bruta = { data: string; texto: string; valor: number; parcelaAtual: number; parcelas: number; doc?: string; original?: string; proprio?: boolean };
 
 /**
  * Planilha da fatura do Porto Seguro (Porto Bank): abas "nacional"/"internacional",
@@ -200,6 +203,79 @@ export function lerPdfMercadoPago(texto: string): { brutas: Bruta[]; info: InfoF
       parcelaAtual: m[4] ? Number(m[4]) : 1, parcelas: m[5] ? Number(m[5]) : 1 });
   }
   return { brutas: out, info };
+}
+
+const FORMAS_CONTA: Record<string, string[]> = { "Pix": ["Pix", "Débito"], "Débito": ["Pix", "Débito"] };
+const formasDaMesmaConta = (forma: string) => FORMAS_CONTA[forma] ?? [forma];
+
+/** Empresas que recebem o pagamento da fatura de cada cartão (pelo nome do banco cadastrado no cartão). */
+const EMISSORES: [RegExp, RegExp][] = [
+  [/LUIZACRED|LUIZA ?CRED/, /LUIZA|MAGALU/],
+  [/PORTOSEG|PORTO SEGURO|PORTO BANK/, /PORTO/],
+  [/ITAU ?UNIBANCO|ITAUCARD|ITAU CARD/, /HIPER|CRED ?CARD|CREDICARD|ITAU/],
+  [/MERCADO ?PAGO/, /MERCADO ?PAGO/],
+  [/MAREE|SHOPEE/, /SHOPEE/],
+  [/NU PAGAMENTOS|NUBANK/, /\bNU\b|NUBANK/],
+  [/BANCO INTER\b/, /INTER\b/],
+  [/CEA PAY/, /C ?& ?A|\bCEA\b/],
+  [/MIDWAY/, /RIACHUELO|MIDWAY/],
+];
+function emissorDeCartao(textoUp: string, cards: { banco: string; numero: number }[]) {
+  for (const [emp, nomeCartao] of EMISSORES) {
+    if (!emp.test(textoUp)) continue;
+    const c = cards.find((x) => nomeCartao.test(semAcento(x.banco || "").toUpperCase()));
+    if (c) return c.banco;
+  }
+  return null;
+}
+
+/**
+ * Extrato da conta corrente do Bradesco em PDF (app Bradesco Celular).
+ * Cada movimento tem o histórico numa linha e, na de baixo, para quem foi / de quem veio:
+ *   "PIX QR CODE DINAMICO" / "DES: POSTO AVENIDA 30/11 0641336 56,14 2.562,90"
+ * Crédito ou débito sai da variação do saldo (a coluna em branco some no texto do PDF).
+ */
+export function lerPdfBradesco(texto: string): { brutas: Bruta[]; saldo?: { valor: number; data: string } } {
+  const out: Bruta[] = [];
+  const num = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
+  let data = "", pend: string | null = null, saldoAnt: number | null = null, ultimo: { valor: number; data: string } | undefined;
+  const ENTRADA = /RECEBID|TRANSF SALDO|RENTAB|DEVOLUCAO|ESTORNO|CREDITO (?!PESSOAL)|DEPOSITO|RESGATE/;
+  // dono da conta ("Nome: JULIO CESAR DE FRANCA RODRIGUES"): Pix para/de si mesmo é transferência entre contas suas
+  const titular = semAcento(/Nome:\s*(.+)/.exec(texto)?.[1] ?? "").toUpperCase().split(/\s+/).slice(0, 3).join(" ");
+  for (const bruta of texto.split(/\r?\n/)) {
+    let linha = bruta.replace(/\s+/g, " ").trim();
+    if (!linha || /^(Bradesco Celular|Data:|Nome:|Extrato de:|Data Hist|Total |Saldo Anterior|SALDO ANTERIOR)/i.test(linha)) {
+      const ant = /SALDO ANTERIOR\s+(-?[\d.]+,\d{2})$/i.exec(linha);
+      if (ant) saldoAnt = num(ant[1]);
+      continue;
+    }
+    const d = /^(\d{2})\/(\d{2})\/(\d{4})\s+(.*)$/.exec(linha);
+    if (d) { data = `${d[3]}-${d[2]}-${d[1]}`; linha = d[4]; pend = null; }
+    const m = /^(.*?)\s*(?:(\d{2}\/\d{2})\s+)?(\d{6,8})\s+([\d.]+,\d{2})\s+(-?[\d.]+,\d{2})$/.exec(linha);
+    if (!m || !data) { pend = linha; continue; }
+    const hist = (pend ?? m[1]).trim();
+    const det = pend ? m[1].trim() : "";
+    pend = null;
+    const valor = num(m[4]), saldo = num(m[5]);
+    const histUp = semAcento(hist).toUpperCase();
+    let entrada: boolean;
+    if (saldoAnt != null && Math.abs(Math.abs(saldo - saldoAnt) - valor) <= 0.011) entrada = saldo > saldoAnt;
+    else entrada = ENTRADA.test(histUp);
+    saldoAnt = saldo;
+    ultimo = { valor: saldo, data };
+    const pessoa = /^(DES|REM):\s*(.+)$/.exec(det);
+    const nome = pessoa ? pessoa[2].trim() : det;
+    const ehPix = /^PIX|DEVOLUCAO PIX/.test(histUp);
+    const textoDesc = pessoa && ehPix
+      ? (pessoa[1] === "REM" ? `Pix de ${nome}` : `Pix para ${nome}`)
+      : nome ? `${hist} - ${nome}` : hist;
+    out.push({
+      data, texto: textoDesc, valor: entrada ? -valor : valor, parcelaAtual: 1, parcelas: 1,
+      doc: String(Number(m[3])), original: [hist, det, m[2] ? `(feito em ${m[2]})` : ""].filter(Boolean).join(" "),
+      proprio: !!pessoa && titular.split(" ").length === 3 && semAcento(nome).toUpperCase().startsWith(titular),
+    });
+  }
+  return { brutas: out, saldo: ultimo };
 }
 
 /** Planilha de fatura do Itaú/Credicard (colunas Data, Lançamento, Parcelamento, Valor). */
@@ -375,7 +451,7 @@ const REGRAS: [RegExp, string][] = [
   [/ESCOLA|FACULDADE|UNIVERSIDADE|CURSO|TREINAMENT|UDEMY|ALURA|LIVRARIA|AMAZON ?KINDLE/, "Educação"],
   [/ACADEMIA|SMART ?FIT|BLUEFIT|CLINICA|LABORAT|HOSPITAL|MEDIC|ODONTO|DENTIST|UNIMED|HAPVIDA|AMIL/, "Saúde"],
   [/SALAO|BARBEAR|BELEZA|COSMETIC|BOTICARIO|NATURA|SEPHORA|MANICURE/, "Beleza"],
-  [/ENERGIA|NEOENERGIA|CELPE|ENEL|LIGHT|SABESP|COMPESA|AGUA|ALUGUEL|CONDOMINIO|INTERNET|CLARO|VIVO|\bTIM\b|\bOI\b/, "Moradia"],
+  [/ENERGIA|NEOENERGIA|CELPE|ENEL|LIGHT|SABESP|COMPESA|AGUA|ALUGUEL|CONDOMINIO|INTERNET|TELECOM|CLARO|VIVO|\bTIM\b|\bOI\b/, "Moradia"],
   [/IPVA|IPTU|DARF|DETRAN|RECEITA FEDERAL/, "Contas"],
   [/IGREJA|DIZIMO|DOACAO|OFERTA/, "Dízimo/Doações"],
   [/SALARIO|PROVENTO|PAGTO SAL|FOLHA|C\/SAL|CONTA SALARIO|RENTAB|RENDIMENTO|PIX RECEBIDO|TED RECEBIDA|DOC RECEBIDO/, "Receita"],
@@ -472,12 +548,19 @@ async function previaContracheque(buf: ArrayBuffer, forma: string) {
 }
 
 export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, destino: Destino):
-  Promise<{ linhas: LinhaImport[]; info: InfoFatura }> {
+  Promise<{ linhas: LinhaImport[]; info: InfoFatura; destino?: Destino }> {
   const nome = nomeArquivo.toLowerCase();
   let textoPdf = "";
   if (nome.endsWith(".pdf")) {
     textoPdf = await textoDoPdf(buf);
     const ehFaturaMP = /Detalhes de consumo/i.test(textoPdf) && /(Mercado ?Pago|Movimentações na fatura)/i.test(textoPdf);
+    const ehExtratoBradesco = /Bradesco/i.test(textoPdf) && /Data\s+Hist[oó]rico\s+Docto/i.test(textoPdf);
+    if (ehExtratoBradesco) {
+      if (destino.tipo !== "conta" || destino.forma === "Vale-alimentação") destino = { tipo: "conta", forma: "Débito" };
+      textoPdf = "";
+      const r = lerPdfBradesco(await textoDoPdf(buf));
+      return montarPrevia(r.brutas, r.saldo ? { saldo: r.saldo } : {}, destino);
+    }
     if (!ehFaturaMP && /Parcela\s+\d+\s*(de|\/)\s*\d+/i.test(textoPdf) && /Benefici[aá]rio|Pagador/i.test(textoPdf))
       throw new Error("Esse PDF é o boleto de um financiamento. Cadastre em 🏍️ Financiamentos → “Cadastrar pelo boleto”: lá o site lê o boleto e passa a acompanhar as parcelas.");
     if (!ehFaturaMP) return previaContracheque(buf, destino.tipo === "conta" ? destino.forma : "Débito");
@@ -497,6 +580,12 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
     if (r.saldo && destino.tipo === "conta") info = { ...info, saldo: r.saldo };
   }
   else throw new Error("Formato não suportado. Envie a fatura em .xlsx (Itaú, Porto) ou .pdf (Mercado Pago), o extrato em .ofx ou .csv (Bradesco, Flash) ou o contracheque em .pdf.");
+  return montarPrevia(brutas, info, destino);
+}
+
+/** Da lista de movimentos lidos à prévia: categorias, duplicados, fixos, pagamentos de fatura. */
+async function montarPrevia(brutas: Bruta[], info: InfoFatura, destino: Destino):
+  Promise<{ linhas: LinhaImport[]; info: InfoFatura; destino: Destino }> {
   if (!brutas.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é a fatura/extrato exportado pelo banco.");
 
   if (destino.tipo === "cartao") {
@@ -519,9 +608,10 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
         [destino.cartao])
     : [];
   const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
-  const existentesLanc = await q<{ data: string; valor: number; usado?: boolean }>(
-    `SELECT to_char(data,'YYYY-MM-DD') AS data, valor::float AS valor FROM lancamentos WHERE forma=$1 AND data BETWEEN $2 AND $3`,
-    [forma, ini, fim]);
+  const existentesLanc = await q<{ id: number; data: string; valor: number; descricao: string; categoria: string; tipo: string; obs: string; usado?: boolean }>(
+    `SELECT id, to_char(data,'YYYY-MM-DD') AS data, valor::float AS valor, descricao, categoria, tipo, obs FROM lancamentos
+      WHERE forma = ANY($1) AND data BETWEEN $2 AND $3`,
+    [formasDaMesmaConta(forma), ini, fim]);
 
   // pagamento de fatura com Pix: na fatura, acha o Pix já lançado do banco; no extrato, acha a fatura que o Pix paga
   const catFatura = await categoriaFatura();
@@ -539,11 +629,11 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
 
   const linhas = brutas.map((b, i) => {
     const descricao = limparDescricao(b.texto);
-    const textoUp = semAcento(b.texto).toUpperCase();
+    const textoUp = semAcento(`${b.texto} ${b.original ?? ""}`).toUpperCase();
     const entrada = b.valor < 0;
     const valor = Math.round(Math.abs(b.valor) * 100) / 100;
     const linha: LinhaImport = {
-      n: i, incluir: true, data: b.data, descricao, original: b.texto, valor,
+      n: i, incluir: true, data: b.data, descricao, original: b.original ?? b.texto, valor,
       parcelaAtual: b.parcelaAtual, parcelas: b.parcelas, entrada,
       tipo: entrada ? "Renda" : "Desejos", categoria: "", situacao: "novo",
       doc: b.doc || undefined,
@@ -587,14 +677,29 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
       linha.motivo = `crédito do mês seguinte: conta nas entradas de ${["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][m % 12]}/${m === 12 ? a + 1 : a}`;
     }
 
+    // Pix para uma conta sua (mesmo nome do dono da conta): dinheiro mudando de lugar, não é gasto
+    if (destino.tipo === "conta" && b.proprio) {
+      if (!entrada) {
+        linha.tipo = "Transferência"; linha.categoria = casarCategoria("Transferência", cats) || linha.categoria;
+        linha.motivo = "🔁 Pix para uma conta sua — transferência, não conta como gasto";
+      } else linha.motivo = "veio de uma conta sua: se não for renda de verdade, desmarque";
+    }
+
     // Pix/débito que paga a fatura de um cartão: entra como Transferência (as compras já contam no cartão)
-    if (destino.tipo === "conta" && !entrada) {
+    if (destino.tipo === "conta" && !entrada && linha.tipo !== "Transferência") {
       const f = acharFatura(valor, b.data, pagsLidos, totaisFat, cardsAll);
       const chave = f ? `${f.cartao}|${valor.toFixed(2)}` : "";
       if (f && (f.certeza || !totalUsado.has(chave))) {
         totalUsado.add(chave);
         linha.tipo = "Transferência"; linha.categoria = catFatura || linha.categoria;
         linha.motivo = `🔁 ${f.texto} — não conta como gasto`;
+      } else {
+        // o extrato em PDF diz para quem foi o Pix: se foi para a empresa de um dos seus cartões, é pagamento da fatura
+        const c = emissorDeCartao(textoUp, cardsAll);
+        if (c && valor >= 100) {
+          linha.tipo = "Transferência"; linha.categoria = catFatura || linha.categoria;
+          linha.motivo = `🔁 Pix para a empresa do cartão ${c} — pagamento da fatura, não conta como gasto`;
+        }
       }
     }
 
@@ -604,10 +709,22 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
         && Math.abs(e.valor_total / e.parcelas - valor) <= 0.05);
       if (dup) { linha.incluir = false; linha.situacao = "duplicado"; linha.motivo = "compra parcelada já cadastrada"; }
     } else {
-      const k = existentesLanc.findIndex((e) => !e.usado && e.data === b.data && Math.abs(e.valor - valor) <= 0.01);
+      // mesmo nº de documento (extrato do banco) ou mesma data e valor
+      let k = b.doc ? existentesLanc.findIndex((e) => !e.usado && Math.abs(e.valor - valor) <= 0.01 && new RegExp(`Docto 0*${b.doc}\\b`).test(e.obs ?? "")) : -1;
+      if (k < 0) k = existentesLanc.findIndex((e) => !e.usado && e.data === b.data && Math.abs(e.valor - valor) <= 0.01);
       if (k >= 0) {
-        existentesLanc[k].usado = true;
+        const e = existentesLanc[k];
+        e.usado = true;
         linha.incluir = false; linha.situacao = "duplicado"; linha.motivo = "já lançado (mesma data e valor)";
+        // o já lançado veio sem nome ("PIX QR CODE DINAMICO"): este arquivo traz para quem foi — completa
+        if (descricaoGenerica(e.descricao) && !descricaoGenerica(descricao) && descricao !== e.descricao) {
+          linha.enriquecerId = e.id;
+          linha.enriquecer = {
+            descricao, categoria: !e.categoria || /necessidades$/i.test(semAcento(e.categoria)) ? linha.categoria : "",
+            transferencia: linha.tipo === "Transferência" && (e.tipo === "Necessidades" || e.tipo === "Desejos"),
+          };
+          linha.motivo = `já lançado — vai ganhar o nome “${descricao}”${linha.enriquecer.transferencia ? " e virar 🔁 Transferência (pagamento de fatura)" : ""}`;
+        }
       }
     }
     return linha;
@@ -615,7 +732,7 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
 
   // extrato da conta: entradas/saídas que são o valor real de um fixo (salário, adiantamento, aluguel…)
   if (destino.tipo === "conta") await casarComFixos(linhas, ini, fim);
-  return { linhas, info };
+  return { linhas, info, destino };
 }
 
 const diasEntre = (a: string, b: string) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
@@ -684,7 +801,19 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
       params: [Number(info.fechamento.slice(8, 10)), destino.cartao, info.vencimento ? Number(info.vencimento.slice(8, 10)) : null] });
   }
   const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
-  let nLanc = 0, nParc = 0, nFixos = 0, nTransf = 0;
+  let nLanc = 0, nParc = 0, nFixos = 0, nTransf = 0, nNomes = 0;
+  for (const l of linhas) {
+    if (!l.enriquecerId || !l.enriquecer) continue;
+    const e = l.enriquecer;
+    cmds.push({ text: `UPDATE lancamentos SET descricao=$2,
+                         obs = CASE WHEN obs ILIKE '%' || $3 || '%' THEN obs ELSE left(concat_ws(' · ', NULLIF(obs,''), $3), 200) END,
+                         categoria = CASE WHEN $4 <> '' THEN $4 ELSE categoria END,
+                         tipo = CASE WHEN $5 AND tipo IN ('Necessidades','Desejos') THEN 'Transferência' ELSE tipo END
+                       WHERE id=$1`,
+      params: [Number(l.enriquecerId), String(e.descricao).slice(0, 200), String(l.original).slice(0, 120), String(e.categoria ?? ""), !!e.transferencia] });
+    nNomes++;
+    if (e.transferencia) nTransf++;
+  }
   if (destino.tipo === "cartao") {
     const catFat = await categoriaFatura();
     for (const l of linhas) {
@@ -747,5 +876,5 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
     }
   }
   await transacao(cmds);
-  return { nLanc, nParc, nFixos, nTransf };
+  return { nLanc, nParc, nFixos, nTransf, nNomes };
 }

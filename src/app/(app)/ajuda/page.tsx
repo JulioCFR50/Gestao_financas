@@ -30,6 +30,7 @@ const NOVIDADES: { data: string; itens: React.ReactNode[] }[] = [
   {
     data: "18/12/2026",
     itens: [
+      <><b>🏦 Extrato do Bradesco em PDF:</b> o PDF do app Bradesco Celular diz <b>para quem foi cada Pix</b> (ex.: “Pix para POSTO AVENIDA”). Importado, ele dá nome aos lançamentos que vieram sem nome do .csv, sugere a categoria pelo nome e reconhece sozinho os Pix para as empresas dos seus cartões (LUIZACRED, PORTOSEG, Itaú, Mercado Pago, Shopee) e para contas suas como 🔁 Transferência. O que já existe não duplica.</>,
       <><b>🍽️ Crédito do Flash conta no mês certo:</b> o crédito que cai entre os dias 25 e 31 é o dinheiro do mês seguinte. Ele entra nas <b>entradas do mês seguinte</b> (ex.: os R$ 756 de 27/11 contam em dezembro). O saldo da conta continua pela data real. Em qualquer entrada dá para escolher “Conta no mês”.</>,
       <><b>💰 Saldo no filtro:</b> em Lançamentos, filtrando Bradesco ou Flash aparece “saldo no início do mês → quanto mudou no mês → saldo agora”. Assim fica claro, por exemplo, que o crédito do Flash de 27/11 já estava no saldo de 1º/12.</>,
       <><b>📅 Datas em Lançamentos:</b> a coluna “Data da compra / Pix” mostra a data completa e o dia da semana. A coluna nova “Pagamento” mostra quando o dinheiro sai de verdade: Pix e débito no mesmo dia; compra no cartão no <b>vencimento da fatura</b> em que ela caiu. As parcelas também ganharam “Data da compra” e “Pagamento”.</>,
