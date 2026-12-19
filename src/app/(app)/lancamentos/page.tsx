@@ -3,12 +3,19 @@ import FormLancamento, { type Inicial } from "./FormLancamento";
 import FormaPag from "@/components/FormaPag";
 import Dica from "@/components/Dica";
 import { contrachequesDe } from "@/lib/documentos";
-import { pessoasConhecidas } from "@/lib/cobrancas";
+import { pessoasConhecidas, vencimentoDaFatura } from "@/lib/cobrancas";
 import { ajustarSaldo, alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, ehGasto, lerMes, MESES, mesVizinho, metas,
-  lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas,
+  lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas, idxFatura, type Lancamento,
 } from "@/lib/financas";
+
+const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+/** 16/12/2026 + dia da semana */
+function DataBr({ d }: { d: string }) {
+  const sem = SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()];
+  return <span className="whitespace-nowrap">{d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}<span className="block text-xs text-gray-400">{sem}</span></span>;
+}
 import { hojeSP } from "@/lib/datas";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +52,14 @@ export default async function Lancamentos({ searchParams }: {
     ? hojeSP()
     : `${ano}-${String(mes).padStart(2, "0")}-01`;
   const formas = opcoesForma(cards);
+  // quando o dinheiro sai de verdade: Pix/débito na hora; cartão no vencimento da fatura em que a compra caiu
+  const pagoEm = (l: Pick<Lancamento, "data" | "forma" | "fatura">) => {
+    const c = /^Cartão \d{2}$/.test(l.forma) ? cards.find((x) => x.numero === Number(l.forma.slice(7))) : undefined;
+    if (!c) return null;
+    const idx = l.fatura ? Number(l.fatura.slice(0, 4)) * 12 + Number(l.fatura.slice(5, 7)) - 1 : idxFatura(l.data, c.fechamento);
+    return vencimentoDaFatura(c, idx);
+  };
+  const vencParcela = (cartao: number) => { const c = cards.find((x) => x.numero === cartao); return c ? vencimentoDaFatura(c, ano * 12 + mes - 1) : null; };
   // quanto saiu de cada lugar neste mês (cartões pela data da compra + parcelas do mês)
   const saiu = (f: (forma: string) => boolean) => [...lanc, ...fixosMes]
     .filter((l) => l.tipo !== "Renda" && f(l.forma)).reduce((t, l) => t + l.valor, 0);
@@ -162,13 +177,13 @@ export default async function Lancamentos({ searchParams }: {
           </div>
           <table className="w-full text-sm">
             <thead className="text-left text-gray-500 border-b">
-              <tr><th className="p-3">Dia</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th>
+              <tr><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th>
                 <th className="p-3">Onde</th><th className="p-3 text-right">Valor</th><th className="p-3">Pago</th></tr>
             </thead>
             <tbody className="divide-y">
               {fixosF.map((f) => (
                 <tr key={f.id}>
-                  <td className="p-3">{f.data.slice(8, 10)}</td>
+                  <td className="p-3"><DataBr d={f.data} /></td>
                   <td className="p-3">{f.descricao}{(() => { const d = docDoFixo(f.descricao, f.tipo); return d
                     ? <a href={`/api/documentos/${d.id}`} target="_blank" title={`Contracheque ${d.competencia.split("-").reverse().join("/")}`} className="ml-2 text-xs text-[#147a3d] underline whitespace-nowrap">📎 contracheque</a> : null; })()}
                     {f.obs && <div className="text-xs text-gray-400">{f.obs}</div>}</td>
@@ -193,8 +208,9 @@ export default async function Lancamentos({ searchParams }: {
         <table className="w-full text-sm">
           <thead className="text-left text-gray-500 border-b">
             <tr>
-              <th className="p-3">Dia</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th>
-              <th className="p-3">Categoria</th><th className="p-3">Onde</th><th className="p-3 text-right">Valor</th>
+              <th className="p-3" title="Data da compra (cartão) ou do Pix/débito">Data da compra / Pix</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th>
+              <th className="p-3">Categoria</th><th className="p-3">Onde</th>
+              <th className="p-3" title="Quando o dinheiro sai: Pix e débito na hora; cartão no vencimento da fatura">Pagamento</th><th className="p-3 text-right">Valor</th>
               <th className="p-3">Pago</th><th className="p-3"></th>
             </tr>
           </thead>
@@ -202,11 +218,14 @@ export default async function Lancamentos({ searchParams }: {
             {lancF.map((l) => (
               <tr key={l.id} className={ehGasto(l.tipo) || l.tipo === "Renda" ? "" : "text-gray-400"}
                 title={l.tipo === "Transferência" ? "Transferência: não conta como gasto (ex.: pagamento da fatura do cartão — as compras já contam no cartão)" : undefined}>
-                <td className="p-3">{l.data.slice(8, 10)}</td>
+                <td className="p-3"><DataBr d={l.data} /></td>
                 <td className="p-3">{l.descricao}{l.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {l.terceiro}</a>}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
                 <td className="p-3">{l.tipo === "Transferência" ? "🔁 Transferência" : l.tipo}</td>
                 <td className="p-3">{l.categoria}</td>
                 <td className="p-3"><FormaPag forma={l.forma} cards={cards} /></td>
+                <td className="p-3 whitespace-nowrap">{(() => { const v = pagoEm(l); return v
+                  ? <span title="Vencimento da fatura em que essa compra caiu">{v.split("-").reverse().join("/")}<span className="block text-xs text-gray-400">vence a fatura</span></span>
+                  : <span>{l.data.split("-").reverse().join("/")}<span className="block text-xs text-gray-400">{l.tipo === "Renda" ? "entrou" : l.forma === "Dinheiro" ? "em dinheiro" : "saiu da conta"}</span></span>; })()}</td>
                 <td className={`p-3 text-right whitespace-nowrap ${l.tipo === "Renda" ? "text-green-700" : ""}`}>{brl(l.valor)}</td>
                 <td className="p-3">
                   <form action={alternarPago}><input type="hidden" name="id" value={l.id} />
@@ -219,7 +238,7 @@ export default async function Lancamentos({ searchParams }: {
                 </td>
               </tr>
             ))}
-            {lancF.length === 0 && <tr><td colSpan={8} className="p-3 text-gray-500">{onde ? `Nenhum lançamento em ${nomeFiltro} neste mês.` : "Nenhum lançamento neste mês."}</td></tr>}
+            {lancF.length === 0 && <tr><td colSpan={9} className="p-3 text-gray-500">{onde ? `Nenhum lançamento em ${nomeFiltro} neste mês.` : "Nenhum lançamento neste mês."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -228,15 +247,18 @@ export default async function Lancamentos({ searchParams }: {
         <h2 className="font-semibold p-3 pb-0">💳 Parcelas deste mês</h2>
         <table className="w-full text-sm">
           <thead className="text-left text-gray-500 border-b">
-            <tr><th className="p-3">Compra</th><th className="p-3">Onde</th><th className="p-3">Parcela</th>
+            <tr><th className="p-3">Data da compra</th><th className="p-3">Compra</th><th className="p-3">Onde</th><th className="p-3">Parcela</th>
+              <th className="p-3">Pagamento</th>
               <th className="p-3 text-right">Valor parcela</th><th className="p-3 text-right">Total</th><th className="p-3"></th></tr>
           </thead>
           <tbody className="divide-y">
             {parcF.map((p) => (
               <tr key={p.id}>
-                <td className="p-3">{p.descricao}{p.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {p.terceiro}</a>}<div className="text-xs text-gray-400">compra em {p.data.split("-").reverse().join("/")}</div></td>
+                <td className="p-3"><DataBr d={p.data} /></td>
+                <td className="p-3">{p.descricao}{p.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {p.terceiro}</a>}</td>
                 <td className="p-3"><FormaPag forma={codigoCartao(p.cartao)} cards={cards} /></td>
                 <td className="p-3">{p.atual}/{p.parcelas}</td>
+                <td className="p-3 whitespace-nowrap">{(() => { const v = vencParcela(p.cartao); return v ? <span>{v.split("-").reverse().join("/")}<span className="block text-xs text-gray-400">vence a fatura</span></span> : null; })()}</td>
                 <td className="p-3 text-right">{brl(p.valor_parcela)}</td>
                 <td className="p-3 text-right">{brl(p.valor_total)}</td>
                 <td className="p-3 whitespace-nowrap">
@@ -246,7 +268,7 @@ export default async function Lancamentos({ searchParams }: {
                 </td>
               </tr>
             ))}
-            {parcF.length === 0 && <tr><td colSpan={6} className="p-3 text-gray-500">Nenhuma parcela neste mês.</td></tr>}
+            {parcF.length === 0 && <tr><td colSpan={8} className="p-3 text-gray-500">Nenhuma parcela neste mês.</td></tr>}
           </tbody>
         </table>
       </div>}
