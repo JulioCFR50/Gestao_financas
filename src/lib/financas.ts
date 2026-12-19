@@ -597,24 +597,43 @@ export async function saldosContas(): Promise<SaldoConta[]> {
   for (const c of CONTAS_SALDO) {
     const base = bases.find((b) => b.conta === c.conta) ?? null;
     if (!base) { out.push({ ...c, base: null, depois: 0, atual: null }); continue; }
-    const [m] = await q<{ v: number }>(
-      `SELECT COALESCE(SUM(CASE WHEN tipo='Renda' THEN valor ELSE -valor END),0)::float AS v
-       FROM lancamentos WHERE forma = ANY($1) AND data > $2::date AND data <= $3::date`, [c.formas, base.data, hoje]);
-    // fixos pagos nessa conta, de mês em mês, depois da data do extrato
-    let fx = 0;
-    const meses: string[] = [];
-    for (let d = new Date(`${base.data.slice(0, 7)}-01T12:00:00Z`); d.toISOString().slice(0, 7) <= hoje.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1))
-      meses.push(d.toISOString().slice(0, 7));
-    const pagos = await pagosDosFixos(meses);
-    for (const mes of meses) {
-      const [a, ms] = mes.split("-").map(Number);
-      for (const l of fixosComoLancamentos(lista.filter((f) => (c.formas as readonly string[]).includes(f.forma)), pagos, a, ms))
-        if (l.pago && l.data > base.data && l.data <= hoje) fx += l.tipo === "Renda" ? l.valor : -l.valor;
-    }
-    const depois = Math.round((m.v + fx) * 100) / 100;
+    const depois = await movimentoConta(c.formas, lista, base.data, hoje);
     out.push({ ...c, base, depois, atual: Math.round((base.saldo + depois) * 100) / 100 });
   }
   return out;
+}
+
+/** Entradas − saídas de uma conta no período (de, ate] — lançamentos e fixos marcados como pagos. */
+async function movimentoConta(formas: readonly string[], lista: Fixo[], de: string, ate: string) {
+  if (ate <= de) return 0;
+  const [m] = await q<{ v: number }>(
+    `SELECT COALESCE(SUM(CASE WHEN tipo='Renda' THEN valor ELSE -valor END),0)::float AS v
+     FROM lancamentos WHERE forma = ANY($1) AND data > $2::date AND data <= $3::date`, [formas, de, ate]);
+  let fx = 0;
+  const meses: string[] = [];
+  for (let d = new Date(`${de.slice(0, 7)}-01T12:00:00Z`); d.toISOString().slice(0, 7) <= ate.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1))
+    meses.push(d.toISOString().slice(0, 7));
+  const pagos = await pagosDosFixos(meses);
+  const daConta = lista.filter((f) => formas.includes(f.forma));
+  for (const mes of meses) {
+    const [a, ms] = mes.split("-").map(Number);
+    for (const l of fixosComoLancamentos(daConta, pagos, a, ms))
+      if (l.pago && l.data > de && l.data <= ate) fx += l.tipo === "Renda" ? l.valor : -l.valor;
+  }
+  return Math.round((m.v + fx) * 100) / 100;
+}
+
+/** Saldo da conta no fim do dia "data", a partir do saldo do extrato (para frente ou para trás). */
+export async function saldoContaEm(conta: string, data: string): Promise<number | null> {
+  const c = CONTAS_SALDO.find((x) => x.conta === conta);
+  if (!c) return null;
+  const [base] = await q<{ saldo: number; data: string }>(`SELECT saldo::float AS saldo, to_char(data,'YYYY-MM-DD') AS data FROM saldos WHERE conta=$1`, [conta]);
+  if (!base) return null;
+  const lista = await fixos();
+  const v = data >= base.data
+    ? base.saldo + (await movimentoConta(c.formas, lista, base.data, data))
+    : base.saldo - (await movimentoConta(c.formas, lista, data, base.data));
+  return Math.round(v * 100) / 100;
 }
 
 /** Grava o saldo informado por um extrato (só se for igual ou mais novo que o já guardado). */

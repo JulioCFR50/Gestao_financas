@@ -7,7 +7,7 @@ import { pessoasConhecidas, vencimentoDaFatura } from "@/lib/cobrancas";
 import { ajustarSaldo, alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
   brl, categorias, chaveMes, codigoCartao, dadosDoMes, ehGasto, lerMes, MESES, mesVizinho, metas,
-  lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas, idxFatura, type Lancamento,
+  lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas, saldoContaEm, idxFatura, type Lancamento,
 } from "@/lib/financas";
 
 const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -91,6 +91,19 @@ export default async function Lancamentos({ searchParams }: {
     ...cards.filter((c) => c.banco).map((c) => ({ v: codigoCartao(c.numero), n: `💳 ${c.banco}`, cor: c.cor || "#374151" })),
   ];
   const nomeFiltro = filtros.find((x) => x.v === onde)?.n ?? "";
+  // conta com saldo (Bradesco/Flash): saldo no começo do mês e no fim (ou hoje, no mês atual)
+  let saldoFiltro: { ini: number; fim: number; dataIni: string; dataFim: string; agora: boolean } | null = null;
+  if (onde === "bradesco" || onde === "flash") {
+    const primeiro = `${chaveMes(ano, mes)}-01`;
+    const vespera = new Date(Date.parse(primeiro + "T12:00:00Z") - 86400000).toISOString().slice(0, 10);
+    const ultimo = `${chaveMes(ano, mes)}-${String(new Date(ano, mes, 0).getDate()).padStart(2, "0")}`;
+    const hj = hojeSP();
+    if (primeiro <= hj) {
+      const dataFim = ultimo < hj ? ultimo : hj;
+      const [ini, fim] = await Promise.all([saldoContaEm(onde, vespera), saldoContaEm(onde, dataFim)]);
+      if (ini != null && fim != null) saldoFiltro = { ini, fim, dataIni: primeiro, dataFim, agora: dataFim === hj };
+    }
+  }
   const totalSaidas = [...lancF, ...fixosF].filter((l) => ehGasto(l.tipo)).reduce((t, l) => t + l.valor, 0)
     + (mostraParcelas ? parcF.reduce((t, p) => t + p.valor_parcela, 0) : 0);
   const totalEntradas = [...lancF, ...fixosF].filter((l) => l.tipo === "Renda").reduce((t, l) => t + l.valor, 0);
@@ -166,6 +179,17 @@ export default async function Lancamentos({ searchParams }: {
             saídas <b className="text-red-700">{brl(totalSaidas)}</b>{totalEntradas > 0 && <> · entradas <b className="text-green-700">{brl(totalEntradas)}</b></>}
             {" "}<Link href={link("") + "#lista"} className="underline text-gray-500">limpar filtro</Link>
           </p>
+        )}
+        {saldoFiltro && (
+          <div className="mt-2 rounded-lg bg-gray-50 border p-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>💰 Saldo no início do mês ({saldoFiltro.dataIni.split("-").reverse().join("/").slice(0, 5)}): <b>{brl(saldoFiltro.ini)}</b></span>
+            <span className="text-gray-400">→</span>
+            {(() => { const v = Math.round((saldoFiltro.fim - saldoFiltro.ini) * 100) / 100; return (
+              <span className={v >= 0 ? "text-green-700" : "text-red-700"} title="Entradas menos saídas já feitas no mês (o que está marcado como pago/recebido)">{v >= 0 ? "+" : "−"} {brl(Math.abs(v))} no mês</span>); })()}
+            <span className="text-gray-400">→</span>
+            <span>{saldoFiltro.agora ? "Saldo agora" : `Saldo no fim do mês (${saldoFiltro.dataFim.split("-").reverse().join("/").slice(0, 5)})`}: <b>{brl(saldoFiltro.fim)}</b></span>
+            <Dica>O saldo vem do último extrato importado. O começo do mês é esse saldo menos o que entrou e saiu depois. Dinheiro que entrou no fim do mês passado (ex.: crédito do Flash em 27/11) já está no saldo do início do mês, por isso não aparece nas entradas deste mês.</Dica>
+          </div>
         )}
       </section>
 

@@ -30,6 +30,7 @@ const NOVIDADES: { data: string; itens: React.ReactNode[] }[] = [
   {
     data: "18/12/2026",
     itens: [
+      <><b>💰 Saldo no filtro:</b> em Lançamentos, filtrando Bradesco ou Flash aparece “saldo no início do mês → quanto mudou no mês → saldo agora”. Assim fica claro, por exemplo, que o crédito do Flash de 27/11 já estava no saldo de 1º/12.</>,
       <><b>📅 Datas em Lançamentos:</b> a coluna “Data da compra / Pix” mostra a data completa e o dia da semana. A coluna nova “Pagamento” mostra quando o dinheiro sai de verdade: Pix e débito no mesmo dia; compra no cartão no <b>vencimento da fatura</b> em que ela caiu. As parcelas também ganharam “Data da compra” e “Pagamento”.</>,
       <><b>🔁 Pix que paga fatura não conta mais em dobro:</b> o tipo novo “Transferência” serve para o Pix que paga a fatura do cartão. Ao importar a fatura do Itaú ou do Mercado Pago, o site lê o “Pagamento PIX” que vem dentro dela e transforma o Pix do Bradesco com o mesmo valor em Transferência. No extrato do Bradesco, o Pix que bate com uma fatura já entra assim. Em 📥 Importar, a lista “Pix que parecem pagamento de fatura” corrige os que já estavam lançados.</>,
       <><b>🏍️ Financiamentos:</b> tela nova para moto, carro ou empréstimo. Envie o PDF do boleto e o site lê banco, contrato, valor, vencimento e “parcela 6 de 48”. Depois mostra quantas parcelas já foram pagas, quanto falta e quando termina. A parcela entra sozinha nos Lançamentos de cada mês, o extrato do Bradesco confirma o pagamento, e a dívida aparece em Patrimônio.</>,
