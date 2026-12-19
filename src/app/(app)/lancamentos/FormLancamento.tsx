@@ -5,7 +5,7 @@ import { lancar } from "../acoes";
 
 export type Inicial =
   | { modo: "variavel"; id: number; data: string; descricao: string; tipo: string; valor: number;
-      categoria: string; forma: string; pago: boolean; obs: string; meta_id: number | null; terceiro?: string | null }
+      categoria: string; forma: string; pago: boolean; obs: string; meta_id: number | null; terceiro?: string | null; competencia?: string | null }
   | { modo: "parcelado"; id: number; data: string; descricao: string; cartao: string; valor_total: number; parcelas: number; categoria: string; terceiro?: string | null };
 
 type Props = {
@@ -113,6 +113,13 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes, meta
               <input name="obs" className="campo" defaultValue={v?.obs} />
             </div>
           </div>
+          {tipo === "Renda" && (
+            <div className="sm:w-1/2">
+              <label className="rotulo">Conta no mês (opcional)</label>
+              <input name="competencia" type="month" className="campo" defaultValue={v?.competencia ?? ""} />
+              <p className="text-xs text-gray-500 mt-1">Para dinheiro que cai no fim do mês, mas é para o mês seguinte (ex.: crédito do Flash do dia 28). Fica nas entradas daquele mês, e o saldo da conta continua pela data real.</p>
+            </div>
+          )}
           {tipo === "Poupança" && metas.length > 0 && (
             <div>
               <label className="rotulo">Guardar para a meta (opcional)</label>

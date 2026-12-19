@@ -30,6 +30,7 @@ const NOVIDADES: { data: string; itens: React.ReactNode[] }[] = [
   {
     data: "18/12/2026",
     itens: [
+      <><b>🍽️ Crédito do Flash conta no mês certo:</b> o crédito que cai entre os dias 25 e 31 é o dinheiro do mês seguinte. Ele entra nas <b>entradas do mês seguinte</b> (ex.: os R$ 756 de 27/11 contam em dezembro). O saldo da conta continua pela data real. Em qualquer entrada dá para escolher “Conta no mês”.</>,
       <><b>💰 Saldo no filtro:</b> em Lançamentos, filtrando Bradesco ou Flash aparece “saldo no início do mês → quanto mudou no mês → saldo agora”. Assim fica claro, por exemplo, que o crédito do Flash de 27/11 já estava no saldo de 1º/12.</>,
       <><b>📅 Datas em Lançamentos:</b> a coluna “Data da compra / Pix” mostra a data completa e o dia da semana. A coluna nova “Pagamento” mostra quando o dinheiro sai de verdade: Pix e débito no mesmo dia; compra no cartão no <b>vencimento da fatura</b> em que ela caiu. As parcelas também ganharam “Data da compra” e “Pagamento”.</>,
       <><b>🔁 Pix que paga fatura não conta mais em dobro:</b> o tipo novo “Transferência” serve para o Pix que paga a fatura do cartão. Ao importar a fatura do Itaú ou do Mercado Pago, o site lê o “Pagamento PIX” que vem dentro dela e transforma o Pix do Bradesco com o mesmo valor em Transferência. No extrato do Bradesco, o Pix que bate com uma fatura já entra assim. Em 📥 Importar, a lista “Pix que parecem pagamento de fatura” corrige os que já estavam lançados.</>,
@@ -265,6 +266,7 @@ export default function Ajuda() {
           <dt className="font-semibold">Necessidades</dt><dd>O essencial: mercado, moradia, contas, saúde, transporte, pet.</dd>
           <dt className="font-semibold">Desejos</dt><dd>O que dá para cortar: lazer, iFood, roupas, compras por impulso.</dd>
           <dt className="font-semibold">Poupança</dt><dd>Dinheiro guardado ou investido (sai da conta, mas continua seu).</dd>
+          <dt className="font-semibold">Conta no mês</dt><dd>Entrada que cai num mês, mas é para o seguinte (crédito do Flash no fim do mês). Conta nas entradas do mês escolhido.</dd>
           <dt className="font-semibold">🔁 Transferência</dt><dd>Dinheiro que só muda de lugar: o <b>Pix que paga a fatura do cartão</b> (as compras já contaram pela fatura) ou uma transferência entre contas suas. Fica registrado, mas não conta como gasto nem como entrada.</dd>
           <dt className="font-semibold">Fechamento</dt><dd>Dia em que a fatura do cartão “fecha”. Decide em qual fatura cada compra cai.</dd>
           <dt className="font-semibold">Vencimento</dt><dd>Dia de pagar a fatura. Também é o prazo para cobrar quem te deve.</dd>

@@ -120,7 +120,7 @@ const CARTOES: [number, string, number, number | null, string][] = [
  * Versão das tabelas. Sempre que mudar algo em criar() (tabela ou coluna nova), AUMENTE este número:
  * assim o site roda os comandos abaixo uma vez e, nas próximas partidas, pula direto (1 consulta em vez de ~30).
  */
-const ESQUEMA = 13;
+const ESQUEMA = 14;
 
 async function criar() {
   const s = sql();
@@ -248,6 +248,10 @@ async function criar() {
   // Pagamentos que aparecem dentro da fatura do cartão ("Pagamento PIX -218,35"), para reconhecer o Pix no extrato do banco
   await s.query(`CREATE TABLE IF NOT EXISTS pagamentos_fatura (
     cartao INT NOT NULL, data DATE NOT NULL, valor NUMERIC(12,2) NOT NULL, PRIMARY KEY (cartao, data, valor))`);
+  // "Conta no mês" (AAAA-MM): entrada que cai no fim de um mês mas é para o mês seguinte (crédito do Flash entre 25 e 31)
+  await s.query(`ALTER TABLE lancamentos ADD COLUMN IF NOT EXISTS competencia TEXT`);
+  await s.query(`UPDATE lancamentos SET competencia = to_char(data + interval '1 month', 'YYYY-MM')
+                 WHERE competencia IS NULL AND forma = 'Vale-alimentação' AND tipo = 'Renda' AND extract(day FROM data) >= 25`);
   // ---- Melhoria 3 ----
   await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS categoria TEXT NOT NULL DEFAULT ''`);
   // Limite mensal de gastos por categoria (vale para todos os meses)

@@ -32,6 +32,8 @@ export type LinhaImport = {
   pagFatura?: boolean;
   /** Lançamento do banco (Pix) que paga esta fatura e vai virar Transferência */
   transfId?: number;
+  /** Mês em que a entrada conta (AAAA-MM), quando é o crédito do mês seguinte */
+  competencia?: string;
 };
 
 export type Destino = { tipo: "cartao"; cartao: number } | { tipo: "conta"; forma: string };
@@ -578,6 +580,13 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
       return linha;
     }
 
+    // crédito do Flash (vale-alimentação) que cai entre os dias 25 e 31: é o dinheiro do mês seguinte
+    if (destino.tipo === "conta" && destino.forma === "Vale-alimentação" && entrada && Number(b.data.slice(8, 10)) >= 25) {
+      const [a, m] = b.data.split("-").map(Number);
+      linha.competencia = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, "0")}`;
+      linha.motivo = `crédito do mês seguinte: conta nas entradas de ${["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][m % 12]}/${m === 12 ? a + 1 : a}`;
+    }
+
     // Pix/débito que paga a fatura de um cartão: entra como Transferência (as compras já contam no cartão)
     if (destino.tipo === "conta" && !entrada) {
       const f = acharFatura(valor, b.data, pagsLidos, totaisFat, cardsAll);
@@ -724,10 +733,11 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
           mesFatura ? mesAntes(mesFatura, l.parcelaAtual - 1) : null] });
       nParc++;
     } else {
-      cmds.push({ text: `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, fatura)
-               VALUES ($1,$2,$3,$4,$5,$6,true,$7,'importacao',$8)`,
+      cmds.push({ text: `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, fatura, competencia)
+               VALUES ($1,$2,$3,$4,$5,$6,true,$7,'importacao',$8,$9)`,
         params: [l.data, desc, tipo, l.valor, l.categoria, forma,
-          [desc !== l.original ? l.original : "", l.doc ? `Docto ${l.doc}` : ""].filter(Boolean).join(" · ").slice(0, 200), mesFatura] });
+          [desc !== l.original ? l.original : "", l.doc ? `Docto ${l.doc}` : ""].filter(Boolean).join(" · ").slice(0, 200), mesFatura,
+          tipo === "Renda" && /^\d{4}-\d{2}$/.test(l.competencia ?? "") ? l.competencia : null] });
       nLanc++;
     }
     if (l.categoria && !descricaoGenerica(desc)) {

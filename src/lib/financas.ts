@@ -39,7 +39,12 @@ export type Lancamento = {
   fixoId?: number;
   /** Comprei para outra pessoa: quem vai me pagar. */
   terceiro?: string | null;
+  /** Mês em que a entrada conta (AAAA-MM), quando é diferente do mês da data — ex.: crédito do Flash do dia 28 vale para o mês seguinte. */
+  competencia?: string | null;
 };
+
+/** Mês (AAAA-MM) em que o lançamento conta nos totais. */
+export const mesDoLancamento = (l: Pick<Lancamento, "data" | "competencia">) => l.competencia || l.data.slice(0, 7);
 export type ParcelaMes = {
   id: number; descricao: string; cartao: number; valor_total: number; parcelas: number;
   atual: number; valor_parcela: number; data: string; categoria?: string; terceiro?: string | null;
@@ -224,22 +229,24 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   if (!(TIPOS_LANC as readonly string[]).includes(tipo)) throw new Error("Tipo inválido");
   if (forma && ![...FORMAS_FIXAS, ...codigos].includes(forma)) throw new Error("Forma de pagamento inválida");
   const metaId = tipo === "Poupança" && Number(d.meta_id) > 0 ? Number(d.meta_id) : null;
+  const competencia = tipo === "Renda" && /^\d{4}-\d{2}$/.test(String(d.competencia ?? "")) && String(d.competencia) !== data.slice(0, 7)
+    ? String(d.competencia) : null;
   const vals = [data, descricao, tipo, Math.round(valor * 100) / 100, String(d.categoria ?? ""), forma,
     d.pago !== false && d.pago !== "false", String(d.obs ?? "").trim()];
   if (editId) {
     const u = await q<{ id: number }>(
       `UPDATE lancamentos SET fatura = CASE WHEN data <> $1::date OR forma <> $6 THEN NULL ELSE fatura END,
-              data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9, terceiro=$11
+              data=$1, descricao=$2, tipo=$3, valor=$4, categoria=$5, forma=$6, pago=$7, obs=$8, meta_id=$9, terceiro=$11, competencia=$12
         WHERE id=$10 RETURNING id`,
-      [...vals, metaId, editId, tipo === "Renda" ? null : terceiro]
+      [...vals, metaId, editId, tipo === "Renda" ? null : terceiro, competencia]
     );
     if (!u.length) throw new Error("Lançamento não encontrado");
     return { tabela: "lancamentos", id: editId, msg: "Lançamento alterado" };
   }
   const r = await q<{ id: number }>(
-    `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, meta_id, terceiro)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-    [...vals, origem, metaId, tipo === "Renda" ? null : terceiro]
+    `INSERT INTO lancamentos (data, descricao, tipo, valor, categoria, forma, pago, obs, origem, meta_id, terceiro, competencia)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    [...vals, origem, metaId, tipo === "Renda" ? null : terceiro, competencia]
   );
   return { tabela: "lancamentos", id: r[0].id, msg: `Lançado em ${data.slice(8, 10)}/${data.slice(5, 7)}/${data.slice(0, 4)}` };
 }
@@ -247,7 +254,7 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
 export async function lancamentoPorId(id: number): Promise<Lancamento | null> {
   const r = await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-            categoria, forma, pago, obs, meta_id, terceiro FROM lancamentos WHERE id=$1`, [id]);
+            categoria, forma, pago, obs, meta_id, terceiro, competencia FROM lancamentos WHERE id=$1`, [id]);
   return (r[0] as Lancamento) ?? null;
 }
 
@@ -412,7 +419,7 @@ export async function dadosDoMes(ano: number, mes: number) {
     pagosDosFixos([chaveMes(ano, mes)]),
   ]);
   const chave = chaveMes(ano, mes);
-  const lanc = lancDoisMeses.filter((l) => l.data.startsWith(chave));
+  const lanc = lancDoisMeses.filter((l) => mesDoLancamento(l) === chave);
   const fixosMes = fixosComoLancamentos(fx, pagos, ano, mes);
   const idx = ano * 12 + mes - 1;
   const parc = expandirParcelas(parcs as any[], cards, idx);
@@ -425,8 +432,11 @@ export async function dadosDoMes(ano: number, mes: number) {
 async function lancamentosEntre(ini: string, fimExclusivo: string): Promise<Lancamento[]> {
   return (await q(
     `SELECT id, to_char(data,'YYYY-MM-DD') AS data, descricao, tipo, valor::float AS valor,
-            categoria, forma, pago, obs, meta_id, to_char(fatura,'YYYY-MM-DD') AS fatura
-       FROM lancamentos WHERE data >= $1 AND data < $2 ORDER BY data DESC, id DESC`, [ini, fimExclusivo])) as Lancamento[];
+            categoria, forma, pago, obs, meta_id, to_char(fatura,'YYYY-MM-DD') AS fatura, competencia
+       FROM lancamentos
+      WHERE (data >= $1 AND data < $2)
+         OR (competencia >= to_char($1::date,'YYYY-MM') AND competencia < to_char($2::date,'YYYY-MM'))
+      ORDER BY data DESC, id DESC`, [ini, fimExclusivo])) as Lancamento[];
 }
 
 /** Balanço do ano: o resumo de cada um dos 12 meses, com poucas consultas. */
@@ -442,7 +452,7 @@ export async function balancoDoAno(ano: number) {
     const idx = ano * 12 + i;
     const ant = lerMes(mesVizinho(ano, mes, -1));
     const fixosMes = fixosComoLancamentos(fx, pagos, ano, mes);
-    const lanc = [...fixosMes, ...lancs.filter((l) => l.data.startsWith(chaveMes(ano, mes)))];
+    const lanc = [...fixosMes, ...lancs.filter((l) => mesDoLancamento(l) === chaveMes(ano, mes))];
     const naFatura = lancamentosNaFatura(
       [...lanc, ...fixosComoLancamentos(fx, new Map(), ant.ano, ant.mes),
        ...lancs.filter((l) => l.data.startsWith(chaveMes(ant.ano, ant.mes)))], cards, idx);

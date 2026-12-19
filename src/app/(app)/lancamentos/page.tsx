@@ -188,6 +188,9 @@ export default async function Lancamentos({ searchParams }: {
               <span className={v >= 0 ? "text-green-700" : "text-red-700"} title="Entradas menos saídas já feitas no mês (o que está marcado como pago/recebido)">{v >= 0 ? "+" : "−"} {brl(Math.abs(v))} no mês</span>); })()}
             <span className="text-gray-400">→</span>
             <span>{saldoFiltro.agora ? "Saldo agora" : `Saldo no fim do mês (${saldoFiltro.dataFim.split("-").reverse().join("/").slice(0, 5)})`}: <b>{brl(saldoFiltro.fim)}</b></span>
+            {lancF.some((l) => l.competencia === chaveMes(ano, mes) && l.data < `${chaveMes(ano, mes)}-01`) && (
+              <span className="basis-full text-xs text-blue-800">O saldo do dia 1º já inclui {lancF.filter((l) => l.competencia === chaveMes(ano, mes) && l.data < `${chaveMes(ano, mes)}-01`).map((l) => `${brl(l.valor)} que caiu em ${l.data.slice(8, 10)}/${l.data.slice(5, 7)}`).join(" e ")} — é o crédito deste mês, por isso conta nas entradas de agora.</span>
+            )}
             <Dica>O saldo vem do último extrato importado. O começo do mês é esse saldo menos o que entrou e saiu depois. Dinheiro que entrou no fim do mês passado (ex.: crédito do Flash em 27/11) já está no saldo do início do mês, por isso não aparece nas entradas deste mês.</Dica>
           </div>
         )}
@@ -243,7 +246,7 @@ export default async function Lancamentos({ searchParams }: {
               <tr key={l.id} className={ehGasto(l.tipo) || l.tipo === "Renda" ? "" : "text-gray-400"}
                 title={l.tipo === "Transferência" ? "Transferência: não conta como gasto (ex.: pagamento da fatura do cartão — as compras já contam no cartão)" : undefined}>
                 <td className="p-3"><DataBr d={l.data} /></td>
-                <td className="p-3">{l.descricao}{l.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {l.terceiro}</a>}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
+                <td className="p-3">{l.descricao}{l.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {l.terceiro}</a>}{l.competencia && !l.data.startsWith(l.competencia) && <div className="text-xs text-blue-700">📅 caiu em {l.data.slice(8, 10)}/{l.data.slice(5, 7)}, conta nas entradas de {MESES[Number(l.competencia.slice(5, 7)) - 1].toLowerCase()}</div>}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
                 <td className="p-3">{l.tipo === "Transferência" ? "🔁 Transferência" : l.tipo}</td>
                 <td className="p-3">{l.categoria}</td>
                 <td className="p-3"><FormaPag forma={l.forma} cards={cards} /></td>

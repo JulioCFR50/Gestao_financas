@@ -26,7 +26,7 @@ export async function lancar(form: FormData) {
             valorTotal: num(form.get("valorTotal")), parcelas: form.get("parcelas"), terceiro: form.get("terceiro") }
         : { id, modo, data, descricao: form.get("descricao"), tipo: form.get("tipo"), valor: num(form.get("valor")),
             categoria: form.get("categoria"), forma: form.get("forma"), pago: form.get("pago") === "on",
-            obs: form.get("obs"), meta_id: form.get("meta_id"), terceiro: form.get("terceiro") },
+            obs: form.get("obs"), meta_id: form.get("meta_id"), terceiro: form.get("terceiro"), competencia: form.get("competencia") },
       "site"
     );
     revalidatePath("/");
