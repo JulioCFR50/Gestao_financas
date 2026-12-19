@@ -12,7 +12,7 @@ type Props = {
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBr = (d: string) => d.split("-").reverse().join("/");
-const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança"];
+const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança", "Transferência"];
 
 export default function ImportarCliente({ cartoes, categorias }: Props) {
   const [previa, analisar, lendo] = useActionState<EstadoImport, FormData>(analisarArquivo, {});
@@ -38,7 +38,7 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
         : x));
 
   const marcadas = linhas.filter((l) => l.incluir);
-  const totalSaidas = useMemo(() => marcadas.filter((l) => !l.entrada).reduce((s, l) => s + l.valor, 0), [marcadas]);
+  const totalSaidas = useMemo(() => marcadas.filter((l) => !l.entrada && l.tipo !== "Transferência").reduce((s, l) => s + l.valor, 0), [marcadas]);
   const totalEntradas = useMemo(() => marcadas.filter((l) => l.entrada).reduce((s, l) => s + l.valor, 0), [marcadas]);
   const destino = previa.destino;
   const nomeDestino = destino?.tipo === "cartao"
@@ -46,11 +46,11 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
     : destino ? `Conta (${destino.forma})` : "";
 
   if (resultado.gravado) {
-    const { nLanc, nParc, nFixos = 0 } = resultado.gravado;
+    const { nLanc, nParc, nFixos = 0, nTransf = 0 } = resultado.gravado;
     return (
       <div className="card p-6 space-y-3">
         <h2 className="text-xl font-semibold text-green-700">✅ Importação concluída</h2>
-        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados{nFixos > 0 ? `, e ${nFixos} fixo(s) confirmados com o valor real` : ""}. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
+        <p>{nParc} compra(s) parcelada(s) e {nLanc} lançamento(s) gravados{nFixos > 0 ? `, e ${nFixos} fixo(s) confirmados com o valor real` : ""}{nTransf > 0 ? `. ${nTransf} Pix do banco que pagavam esta fatura viraram 🔁 Transferência (não contam mais em dobro)` : ""}. As categorias que você escolheu serão sugeridas automaticamente nas próximas importações.</p>
         <div className="flex gap-2">
           <Link href="/" className="btn">Ver painel</Link>
           <a href="/importar" className="btn-sec">Importar outro arquivo</a>

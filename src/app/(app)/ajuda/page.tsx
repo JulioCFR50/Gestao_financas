@@ -30,6 +30,7 @@ const NOVIDADES: { data: string; itens: React.ReactNode[] }[] = [
   {
     data: "18/12/2026",
     itens: [
+      <><b>🔁 Pix que paga fatura não conta mais em dobro:</b> o tipo novo “Transferência” serve para o Pix que paga a fatura do cartão. Ao importar a fatura do Itaú ou do Mercado Pago, o site lê o “Pagamento PIX” que vem dentro dela e transforma o Pix do Bradesco com o mesmo valor em Transferência. No extrato do Bradesco, o Pix que bate com uma fatura já entra assim. Em 📥 Importar, a lista “Pix que parecem pagamento de fatura” corrige os que já estavam lançados.</>,
       <><b>🏍️ Financiamentos:</b> tela nova para moto, carro ou empréstimo. Envie o PDF do boleto e o site lê banco, contrato, valor, vencimento e “parcela 6 de 48”. Depois mostra quantas parcelas já foram pagas, quanto falta e quando termina. A parcela entra sozinha nos Lançamentos de cada mês, o extrato do Bradesco confirma o pagamento, e a dívida aparece em Patrimônio.</>,
       <><b>➕ Mais cartões:</b> em Cartões, “Adicionar cartão” cria o próximo (Cartão 07, 08…). Ele aparece no site, nas importações e no app (versão 1.5).</>,
       <><b>Fatura do Mercado Pago em PDF:</b> importe o PDF da fatura (um arquivo só por mês). As parcelas caem nos meses certos e o fechamento e o vencimento são lidos do próprio PDF.</>,
@@ -262,6 +263,7 @@ export default function Ajuda() {
           <dt className="font-semibold">Necessidades</dt><dd>O essencial: mercado, moradia, contas, saúde, transporte, pet.</dd>
           <dt className="font-semibold">Desejos</dt><dd>O que dá para cortar: lazer, iFood, roupas, compras por impulso.</dd>
           <dt className="font-semibold">Poupança</dt><dd>Dinheiro guardado ou investido (sai da conta, mas continua seu).</dd>
+          <dt className="font-semibold">🔁 Transferência</dt><dd>Dinheiro que só muda de lugar: o <b>Pix que paga a fatura do cartão</b> (as compras já contaram pela fatura) ou uma transferência entre contas suas. Fica registrado, mas não conta como gasto nem como entrada.</dd>
           <dt className="font-semibold">Fechamento</dt><dd>Dia em que a fatura do cartão “fecha”. Decide em qual fatura cada compra cai.</dd>
           <dt className="font-semibold">Vencimento</dt><dd>Dia de pagar a fatura. Também é o prazo para cobrar quem te deve.</dd>
           <dt className="font-semibold">Fixo</dt><dd>Lançamento que se repete todo mês sozinho.</dd>

@@ -2,6 +2,12 @@ import { q } from "./db";
 import { hojeSP } from "./datas";
 
 export const TIPOS = ["Necessidades", "Desejos", "Renda", "Poupança"] as const;
+/** Lançamentos também podem ser "Transferência": pagamento de fatura com Pix, dinheiro entre contas suas.
+ *  Fica registrado (e no saldo do banco), mas não conta como gasto nem como entrada — a compra já conta no cartão. */
+export const TRANSFERENCIA = "Transferência";
+export const TIPOS_LANC = [...TIPOS, TRANSFERENCIA] as const;
+/** É gasto de verdade (não é entrada nem transferência). */
+export const ehGasto = (tipo: string) => tipo !== "Renda" && tipo !== TRANSFERENCIA;
 export const FORMAS_FIXAS = ["Pix", "Débito", "Dinheiro", "Vale-alimentação"];
 
 /** De onde sai/entra o dinheiro em cada forma que não é cartão de crédito. */
@@ -154,7 +160,7 @@ export function resumo(lanc: Lancamento[], parc: ParcelaMes[], cards: Cartao[], 
 
   const faturas = cards.map((c) => {
     const cod = codigoCartao(c.numero);
-    const avulsos = (naFatura ?? lanc).filter((l) => l.forma === cod && l.tipo !== "Renda").reduce((s, l) => s + l.valor, 0);
+    const avulsos = (naFatura ?? lanc).filter((l) => l.forma === cod && ehGasto(l.tipo)).reduce((s, l) => s + l.valor, 0);
     const parcelas = parc.filter((p) => p.cartao === c.numero).reduce((s, p) => s + p.valor_parcela, 0);
     const fatura = avulsos + parcelas;
     return { ...c, fatura, usoPct: c.limite > 0 ? Math.min(100, (fatura / c.limite) * 100) : 0 };
@@ -215,7 +221,7 @@ export async function gravarLancamento(d: Record<string, any>, origem: string) {
   const tipo = String(d.tipo ?? "");
   const forma = String(d.forma ?? "");
   if (!(valor > 0)) throw new Error("Valor inválido");
-  if (!(TIPOS as readonly string[]).includes(tipo)) throw new Error("Tipo inválido");
+  if (!(TIPOS_LANC as readonly string[]).includes(tipo)) throw new Error("Tipo inválido");
   if (forma && ![...FORMAS_FIXAS, ...codigos].includes(forma)) throw new Error("Forma de pagamento inválida");
   const metaId = tipo === "Poupança" && Number(d.meta_id) > 0 ? Number(d.meta_id) : null;
   const vals = [data, descricao, tipo, Math.round(valor * 100) / 100, String(d.categoria ?? ""), forma,
@@ -513,8 +519,8 @@ export function previsao(lanc: Lancamento[], parc: ParcelaMes[]) {
   const s = (f: (l: Lancamento) => boolean) => lanc.filter(f).reduce((t, l) => t + l.valor, 0);
   const recebido = s((l) => l.tipo === "Renda" && l.pago);
   const aReceber = s((l) => l.tipo === "Renda" && !l.pago);
-  const pago = s((l) => l.tipo !== "Renda" && l.pago);
-  const aPagar = s((l) => l.tipo !== "Renda" && !l.pago);
+  const pago = s((l) => ehGasto(l.tipo) && l.pago);
+  const aPagar = s((l) => ehGasto(l.tipo) && !l.pago);
   const parcelas = parc.reduce((t, p) => t + p.valor_parcela, 0);
   return { recebido, aReceber, pago, aPagar, parcelas, saldoAtual: recebido - pago, saldoPrevisto: recebido + aReceber - pago - aPagar - parcelas };
 }

@@ -120,7 +120,7 @@ const CARTOES: [number, string, number, number | null, string][] = [
  * Versão das tabelas. Sempre que mudar algo em criar() (tabela ou coluna nova), AUMENTE este número:
  * assim o site roda os comandos abaixo uma vez e, nas próximas partidas, pula direto (1 consulta em vez de ~30).
  */
-const ESQUEMA = 12;
+const ESQUEMA = 13;
 
 async function criar() {
   const s = sql();
@@ -241,6 +241,13 @@ async function criar() {
   await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS parcelas INT`);
   await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS parcela_inicio INT`);
   await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS contrato TEXT`);
+  // Tipo "Transferência": pagamento de fatura com Pix, transferência entre contas — não conta como gasto nem como entrada
+  await s.query(`ALTER TABLE lancamentos DROP CONSTRAINT IF EXISTS lancamentos_tipo_check`);
+  await s.query(`ALTER TABLE lancamentos ADD CONSTRAINT lancamentos_tipo_check
+                 CHECK (tipo IN ('Renda','Necessidades','Desejos','Poupança','Transferência'))`);
+  // Pagamentos que aparecem dentro da fatura do cartão ("Pagamento PIX -218,35"), para reconhecer o Pix no extrato do banco
+  await s.query(`CREATE TABLE IF NOT EXISTS pagamentos_fatura (
+    cartao INT NOT NULL, data DATE NOT NULL, valor NUMERIC(12,2) NOT NULL, PRIMARY KEY (cartao, data, valor))`);
   // ---- Melhoria 3 ----
   await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS categoria TEXT NOT NULL DEFAULT ''`);
   // Limite mensal de gastos por categoria (vale para todos os meses)

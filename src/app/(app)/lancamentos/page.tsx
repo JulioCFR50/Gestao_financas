@@ -6,7 +6,7 @@ import { contrachequesDe } from "@/lib/documentos";
 import { pessoasConhecidas } from "@/lib/cobrancas";
 import { ajustarSaldo, alternarFixoPago, alternarPago, excluirLancamento, excluirParcelado } from "../acoes";
 import {
-  brl, categorias, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas,
+  brl, categorias, chaveMes, codigoCartao, dadosDoMes, ehGasto, lerMes, MESES, mesVizinho, metas,
   lancamentoPorId, nomeCartao, opcoesForma, parceladoPorId, saldosContas,
 } from "@/lib/financas";
 import { hojeSP } from "@/lib/datas";
@@ -76,7 +76,7 @@ export default async function Lancamentos({ searchParams }: {
     ...cards.filter((c) => c.banco).map((c) => ({ v: codigoCartao(c.numero), n: `💳 ${c.banco}`, cor: c.cor || "#374151" })),
   ];
   const nomeFiltro = filtros.find((x) => x.v === onde)?.n ?? "";
-  const totalSaidas = [...lancF, ...fixosF].filter((l) => l.tipo !== "Renda").reduce((t, l) => t + l.valor, 0)
+  const totalSaidas = [...lancF, ...fixosF].filter((l) => ehGasto(l.tipo)).reduce((t, l) => t + l.valor, 0)
     + (mostraParcelas ? parcF.reduce((t, p) => t + p.valor_parcela, 0) : 0);
   const totalEntradas = [...lancF, ...fixosF].filter((l) => l.tipo === "Renda").reduce((t, l) => t + l.valor, 0);
 
@@ -200,10 +200,11 @@ export default async function Lancamentos({ searchParams }: {
           </thead>
           <tbody className="divide-y">
             {lancF.map((l) => (
-              <tr key={l.id}>
+              <tr key={l.id} className={ehGasto(l.tipo) || l.tipo === "Renda" ? "" : "text-gray-400"}
+                title={l.tipo === "Transferência" ? "Transferência: não conta como gasto (ex.: pagamento da fatura do cartão — as compras já contam no cartão)" : undefined}>
                 <td className="p-3">{l.data.slice(8, 10)}</td>
                 <td className="p-3">{l.descricao}{l.terceiro && <a href="/cobrancas" className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap" title="Compra para outra pessoa">🤝 {l.terceiro}</a>}{l.obs && <div className="text-xs text-gray-400">{l.obs}</div>}</td>
-                <td className="p-3">{l.tipo}</td>
+                <td className="p-3">{l.tipo === "Transferência" ? "🔁 Transferência" : l.tipo}</td>
                 <td className="p-3">{l.categoria}</td>
                 <td className="p-3"><FormaPag forma={l.forma} cards={cards} /></td>
                 <td className={`p-3 text-right whitespace-nowrap ${l.tipo === "Renda" ? "text-green-700" : ""}`}>{brl(l.valor)}</td>

@@ -12,7 +12,7 @@ export type EstadoImport = {
   destino?: Destino;
   linhas?: LinhaImport[];
   info?: InfoFatura;
-  gravado?: { nLanc: number; nParc: number; nFixos?: number };
+  gravado?: { nLanc: number; nParc: number; nFixos?: number; nTransf?: number };
 };
 
 function lerDestino(v: string): Destino {
@@ -69,4 +69,13 @@ export async function confirmarImportacao(_: EstadoImport, form: FormData): Prom
   } catch (e: any) {
     return { erro: e?.message ?? "Erro ao gravar a importação." };
   }
+}
+
+/** Revisão: marca como Transferência os Pix escolhidos que pagavam fatura de cartão. */
+export async function marcarPagamentosFatura(form: FormData) {
+  await exigirLogin();
+  const ids = form.getAll("id").map(Number).filter((n) => n > 0);
+  const { marcarComoTransferencia } = await import("@/lib/pagfatura");
+  await marcarComoTransferencia(ids);
+  for (const p of ["/", "/lancamentos", "/importar", "/busca", "/balanco", "/orcamento"]) revalidatePath(p);
 }

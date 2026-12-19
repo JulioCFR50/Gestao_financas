@@ -2,7 +2,7 @@ import Link from "next/link";
 import { excluirLancamento, excluirParcelado } from "../acoes";
 import FormaPag from "@/components/FormaPag";
 import {
-  brl, buscar, cartoes, categorias, codigoCartao, lerMes, opcoesForma, TIPOS, type Filtros,
+  brl, buscar, cartoes, categorias, codigoCartao, lerMes, opcoesForma, TIPOS_LANC as TIPOS, type Filtros,
 } from "@/lib/financas";
 
 export const dynamic = "force-dynamic";

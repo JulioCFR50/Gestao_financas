@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import Dica from "@/components/Dica";
 import { alternarGuia } from "./guia-acoes";
 import {
-  brl, chaveMes, codigoCartao, dadosDoMes, lerMes, MESES, mesVizinho, metas, orcamentos, progressoGuia, projecaoVariaveis, saldosContas,
+  brl, chaveMes, codigoCartao, dadosDoMes, ehGasto, lerMes, MESES, mesVizinho, metas, orcamentos, progressoGuia, projecaoVariaveis, saldosContas,
   rendaConfigurada, resumo,
 } from "@/lib/financas";
 import { statusBackup } from "@/lib/backup";
@@ -90,7 +90,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   else if (r.saldo < 0) alertas.push({ nivel: "perigo", texto: `Saldo do mês negativo: ${brl(r.saldo)}.` });
   if (mesTxt <= hojeTxt.slice(0, 7)) {
     const vencidos = [...fixosMes, ...soLanc].filter((l) => !l.pago && l.data < hojeTxt);
-    const despesas = vencidos.filter((l) => l.tipo !== "Renda");
+    const despesas = vencidos.filter((l) => ehGasto(l.tipo));
     const receitas = vencidos.filter((l) => l.tipo === "Renda");
     if (despesas.length) alertas.push({ nivel: "atencao", link: `/lancamentos?m=${mesTxt}`,
       texto: `${despesas.length} conta(s) vencida(s) ainda não marcada(s) como paga(s): ${despesas.slice(0, 3).map((l) => l.descricao).join(", ")}${despesas.length > 3 ? "…" : ""} (${brl(despesas.reduce((s, l) => s + l.valor, 0))}).` });

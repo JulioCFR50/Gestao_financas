@@ -1,7 +1,8 @@
 // Leitura de extratos/faturas e preparação da prévia de importação.
 import ExcelJS from "exceljs";
 import { q, transacao, type Comando } from "./db";
-import { categorias, diaDoFixo, fixos, pagosDosFixos, type Fixo } from "./financas";
+import { cartoes, categorias, diaDoFixo, fixos, pagosDosFixos, type Fixo } from "./financas";
+import { acharFatura, categoriaFatura, pagamentosLidos, totaisDeFaturas } from "./pagfatura";
 import { hojeSP } from "./datas";
 
 export type LinhaImport = {
@@ -27,6 +28,10 @@ export type LinhaImport = {
   fixoNome?: string;
   /** Fixo a criar na gravação (quando ainda não existe um fixo de salário/adiantamento) */
   fixoNovo?: { descricao: string; dia: number; dia_util: number | null };
+  /** Fatura do cartão: esta linha é um pagamento da fatura (guardado para reconhecer o Pix no extrato) */
+  pagFatura?: boolean;
+  /** Lançamento do banco (Pix) que paga esta fatura e vai virar Transferência */
+  transfId?: number;
 };
 
 export type Destino = { tipo: "cartao"; cartao: number } | { tipo: "conta"; forma: string };
@@ -516,6 +521,20 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
     `SELECT to_char(data,'YYYY-MM-DD') AS data, valor::float AS valor FROM lancamentos WHERE forma=$1 AND data BETWEEN $2 AND $3`,
     [forma, ini, fim]);
 
+  // pagamento de fatura com Pix: na fatura, acha o Pix já lançado do banco; no extrato, acha a fatura que o Pix paga
+  const catFatura = await categoriaFatura();
+  const cardsAll = await cartoes();
+  const pixDoBanco = destino.tipo === "cartao"
+    ? await q<{ id: number; data: string; valor: number; usado?: boolean }>(
+        `SELECT id, to_char(data,'YYYY-MM-DD') AS data, valor::float AS valor FROM lancamentos
+          WHERE tipo IN ('Necessidades','Desejos') AND forma NOT LIKE 'Cartão%' AND data BETWEEN $1::date - 5 AND $2::date + 6`, [ini, fim])
+    : [];
+  const pagsLidos = destino.tipo === "conta" ? await pagamentosLidos(ini, fim) : [];
+  const totaisFat = destino.tipo === "conta" ? await totaisDeFaturas(ini, fim, cardsAll) : [];
+  const totalUsado = new Set<string>();
+  const dBr = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const somaDias = (d: string, n: number) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+
   const linhas = brutas.map((b, i) => {
     const descricao = limparDescricao(b.texto);
     const textoUp = semAcento(b.texto).toUpperCase();
@@ -542,6 +561,14 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
     if (destino.tipo === "cartao" && entrada) {
       linha.incluir = false; linha.situacao = "ignorado";
       linha.motivo = /PAGAMENTO|PAGTO/.test(textoUp) ? "pagamento da fatura" : "crédito/estorno";
+      if (/PAGAMENTO|PAGTO/.test(textoUp)) {
+        linha.pagFatura = true;
+        const pix = pixDoBanco.find((p) => !p.usado && Math.abs(p.valor - valor) <= 0.01 && p.data >= somaDias(b.data, -3) && p.data <= somaDias(b.data, 4));
+        if (pix) {
+          pix.usado = true; linha.transfId = pix.id;
+          linha.motivo = `pagamento da fatura — o Pix de ${valor.toFixed(2).replace(".", ",")} de ${dBr(pix.data)} no banco vira 🔁 Transferência (não conta em dobro)`;
+        }
+      }
       return linha;
     }
 
@@ -549,6 +576,17 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
       linha.incluir = false; linha.situacao = "ignorado";
       linha.motivo = "pagamento de fatura (as compras entram pela fatura do cartão)";
       return linha;
+    }
+
+    // Pix/débito que paga a fatura de um cartão: entra como Transferência (as compras já contam no cartão)
+    if (destino.tipo === "conta" && !entrada) {
+      const f = acharFatura(valor, b.data, pagsLidos, totaisFat, cardsAll);
+      const chave = f ? `${f.cartao}|${valor.toFixed(2)}` : "";
+      if (f && (f.certeza || !totalUsado.has(chave))) {
+        totalUsado.add(chave);
+        linha.tipo = "Transferência"; linha.categoria = catFatura || linha.categoria;
+        linha.motivo = `🔁 ${f.texto} — não conta como gasto`;
+      }
     }
 
     // duplicados
@@ -637,7 +675,21 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
       params: [Number(info.fechamento.slice(8, 10)), destino.cartao, info.vencimento ? Number(info.vencimento.slice(8, 10)) : null] });
   }
   const forma = destino.tipo === "cartao" ? `Cartão ${String(destino.cartao).padStart(2, "0")}` : destino.forma;
-  let nLanc = 0, nParc = 0, nFixos = 0;
+  let nLanc = 0, nParc = 0, nFixos = 0, nTransf = 0;
+  if (destino.tipo === "cartao") {
+    const catFat = await categoriaFatura();
+    for (const l of linhas) {
+      if (!l.pagFatura || !/^\d{4}-\d{2}-\d{2}$/.test(l.data) || !(l.valor > 0)) continue;
+      // guarda o pagamento da fatura para reconhecer o Pix quando o extrato do banco for importado
+      cmds.push({ text: `INSERT INTO pagamentos_fatura (cartao, data, valor) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+        params: [destino.cartao, l.data, l.valor] });
+      if (l.transfId) {
+        cmds.push({ text: `UPDATE lancamentos SET tipo='Transferência', categoria=CASE WHEN $2 = '' THEN categoria ELSE $2 END
+                           WHERE id=$1 AND tipo IN ('Necessidades','Desejos')`, params: [Number(l.transfId), catFat] });
+        nTransf++;
+      }
+    }
+  }
   for (const l of linhas) {
     if (!l.incluir) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.data) || !(l.valor > 0)) continue;
@@ -663,7 +715,7 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
       continue;
     }
     const desc = String(l.descricao || l.original).trim().slice(0, 200);
-    const tipo = ["Renda", "Necessidades", "Desejos", "Poupança"].includes(l.tipo) ? l.tipo : "Desejos";
+    const tipo = ["Renda", "Necessidades", "Desejos", "Poupança", "Transferência"].includes(l.tipo) ? l.tipo : "Desejos";
     if (destino.tipo === "cartao" && l.parcelas > 1) {
       // a parcela k está nesta fatura, então a 1ª caiu k-1 meses antes
       cmds.push({ text: `INSERT INTO parcelados (data, descricao, cartao, valor_total, parcelas, categoria, origem, inicio_fatura)
@@ -685,5 +737,5 @@ export async function gravarImportacao(linhas: LinhaImport[], destino: Destino, 
     }
   }
   await transacao(cmds);
-  return { nLanc, nParc, nFixos };
+  return { nLanc, nParc, nFixos, nTransf };
 }

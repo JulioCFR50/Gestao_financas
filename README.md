@@ -107,6 +107,7 @@ npm run dev                  # http://localhost:3000
 ## Histórico de atualizações
 
 **18/12/2026**
+- Tipo **Transferência** (não conta como gasto/entrada). Pix que paga a fatura é reconhecido pelo “Pagamento PIX” da fatura (tabela `pagamentos_fatura`, esquema 13) ou pelo total da fatura igual. Há uma revisão dos já lançados em `/importar`.
 - **Financiamentos** (`/financiamentos`): leitura do boleto em PDF (linha digitável + “Parcela N de M”), progresso, saldo devedor e encerramento. É um fixo com `parcelas`, `parcela_inicio` e `contrato` (esquema 12). Pagamentos já lançados viram parcela paga, e a dívida aparece em Patrimônio.
 - Cadastro de **mais cartões** (Adicionar/Remover em Cartões) e app Android **1.5** com a lista de cartões vinda do site.
 - Importação da fatura do **Mercado Pago (PDF)**, com fechamento e vencimento lidos do arquivo.

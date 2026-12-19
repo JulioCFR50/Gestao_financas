@@ -81,6 +81,7 @@ export default function FormLancamento({ hoje, categorias, formas, cartoes, meta
               <label className="rotulo">Tipo</label>
               <select name="tipo" className="campo" value={tipo} onChange={(e) => setTipo(e.target.value)}>
                 {["Necessidades", "Desejos", "Renda", "Poupança"].map((x) => <option key={x}>{x}</option>)}
+                <option value="Transferência">🔁 Transferência (pagou fatura, passou entre contas)</option>
               </select>
             </div>
             <div>
