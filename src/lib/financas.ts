@@ -583,6 +583,7 @@ export async function progressoGuia(): Promise<PassoGuia[]> {
 export const CONTAS_SALDO = [
   { conta: "bradesco", nome: "Bradesco", icone: "🏦", formas: ["Pix", "Débito"], cor: "#cc092f" },
   { conta: "flash", nome: "Flash", icone: "🍽️", formas: ["Vale-alimentação"], cor: "#ea580c" },
+  { conta: "dinheiro", nome: "Dinheiro", icone: "💵", formas: ["Dinheiro"], cor: "#15803d" },
 ] as const;
 
 export const contaDaForma = (forma: string) => CONTAS_SALDO.find((c) => (c.formas as readonly string[]).includes(forma))?.conta ?? null;
@@ -607,18 +608,25 @@ export async function saldosContas(): Promise<SaldoConta[]> {
   for (const c of CONTAS_SALDO) {
     const base = bases.find((b) => b.conta === c.conta) ?? null;
     if (!base) { out.push({ ...c, base: null, depois: 0, atual: null }); continue; }
-    const depois = await movimentoConta(c.formas, lista, base.data, hoje);
+    const depois = await movimentoConta(c.formas, lista, base.data, hoje, c.conta);
     out.push({ ...c, base, depois, atual: Math.round((base.saldo + depois) * 100) / 100 });
   }
   return out;
 }
 
 /** Entradas − saídas de uma conta no período (de, ate] — lançamentos e fixos marcados como pagos. */
-async function movimentoConta(formas: readonly string[], lista: Fixo[], de: string, ate: string) {
+async function movimentoConta(formas: readonly string[], lista: Fixo[], de: string, ate: string, conta = "") {
   if (ate <= de) return 0;
   const [m] = await q<{ v: number }>(
     `SELECT COALESCE(SUM(CASE WHEN tipo='Renda' THEN valor ELSE -valor END),0)::float AS v
      FROM lancamentos WHERE forma = ANY($1) AND data > $2::date AND data <= $3::date`, [formas, de, ate]);
+  // dinheiro em espécie: o saque no banco (Transferência "SAQUE…") é dinheiro que entra na carteira
+  if (conta === "dinheiro") {
+    const [s] = await q<{ v: number }>(
+      `SELECT COALESCE(SUM(valor),0)::float AS v FROM lancamentos
+        WHERE forma IN ('Pix','Débito') AND tipo='Transferência' AND descricao ~* '^\\s*saque' AND data > $1::date AND data <= $2::date`, [de, ate]);
+    m.v += s.v;
+  }
   let fx = 0;
   const meses: string[] = [];
   for (let d = new Date(`${de.slice(0, 7)}-01T12:00:00Z`); d.toISOString().slice(0, 7) <= ate.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1))
@@ -641,8 +649,8 @@ export async function saldoContaEm(conta: string, data: string): Promise<number 
   if (!base) return null;
   const lista = await fixos();
   const v = data >= base.data
-    ? base.saldo + (await movimentoConta(c.formas, lista, base.data, data))
-    : base.saldo - (await movimentoConta(c.formas, lista, data, base.data));
+    ? base.saldo + (await movimentoConta(c.formas, lista, base.data, data, c.conta))
+    : base.saldo - (await movimentoConta(c.formas, lista, data, base.data, c.conta));
   return Math.round(v * 100) / 100;
 }
 

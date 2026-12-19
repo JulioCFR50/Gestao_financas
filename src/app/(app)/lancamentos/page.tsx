@@ -93,7 +93,7 @@ export default async function Lancamentos({ searchParams }: {
   const nomeFiltro = filtros.find((x) => x.v === onde)?.n ?? "";
   // conta com saldo (Bradesco/Flash): saldo no começo do mês e no fim (ou hoje, no mês atual)
   let saldoFiltro: { ini: number; fim: number; dataIni: string; dataFim: string; agora: boolean } | null = null;
-  if (onde === "bradesco" || onde === "flash") {
+  if (onde === "bradesco" || onde === "flash" || onde === "dinheiro") {
     const primeiro = `${chaveMes(ano, mes)}-01`;
     const vespera = new Date(Date.parse(primeiro + "T12:00:00Z") - 86400000).toISOString().slice(0, 10);
     const ultimo = `${chaveMes(ano, mes)}-${String(new Date(ano, mes, 0).getDate()).padStart(2, "0")}`;
@@ -129,6 +129,7 @@ export default async function Lancamentos({ searchParams }: {
               {(() => { const s = saldoDe(r.chave); return s?.atual != null
                 ? <div className="text-xs mt-0.5" title={`Saldo do extrato em ${s.base!.data.split("-").reverse().join("/")}: ${brl(s.base!.saldo)}${s.depois ? ` · lançado depois: ${brl(s.depois)}` : ""}`}>
                     💰 saldo <b className={s.atual < 0 ? "text-red-700" : "text-green-700"}>{brl(s.atual)}</b></div>
+                : s && !s.base ? <div className="text-xs mt-0.5 text-gray-400">💰 informe o saldo em “ajustar” ↓</div>
                 : null; })()}
             </Link>
           ))}
@@ -137,6 +138,7 @@ export default async function Lancamentos({ searchParams }: {
           <summary className="cursor-pointer select-none">💰 Saldo das contas: como funciona / ajustar</summary>
           <div className="mt-2 space-y-2">
             <p>“Saiu no mês” é só o que foi gasto neste mês. O <b>saldo</b> é o dinheiro que está na conta agora: o saldo do último extrato importado (Bradesco ou Flash) + o que você lançou nessa conta depois daquela data. Importe o extrato de vez em quando para ele ficar exato.</p>
+            <p><b>💵 Dinheiro:</b> conte quanto tem na carteira e informe abaixo uma vez. Daí em diante o site soma o que entra em dinheiro, tira o que você gasta (forma “Dinheiro”) e soma os <b>saques</b> do Bradesco. Se o valor se perder, é só contar de novo e ajustar.</p>
             <ul className="list-disc pl-5">
               {saldos.map((s) => <li key={s.conta}>{s.icone} {s.nome}: {s.base
                 ? <>extrato/ajuste de {s.base.data.split("-").reverse().join("/")} = {brl(s.base.saldo)}{s.depois ? <> · depois disso: {brl(s.depois)}</> : null} → <b>{brl(s.atual ?? 0)}</b></>
@@ -144,8 +146,8 @@ export default async function Lancamentos({ searchParams }: {
             </ul>
             <form action={ajustarSaldo} className="flex flex-wrap gap-2 items-end">
               <input type="hidden" name="voltar" value={link(onde)} />
-              <select name="conta" className="campo !w-auto"><option value="flash">🍽️ Flash</option><option value="bradesco">🏦 Bradesco</option></select>
-              <input name="saldo" inputMode="decimal" placeholder="Saldo no app, ex.: 156,07" className="campo !w-48" required />
+              <select name="conta" className="campo !w-auto" defaultValue={onde === "dinheiro" || onde === "bradesco" ? onde : "flash"}><option value="flash">🍽️ Flash</option><option value="bradesco">🏦 Bradesco</option><option value="dinheiro">💵 Dinheiro (na carteira)</option></select>
+              <input name="saldo" inputMode="decimal" placeholder="Saldo agora, ex.: 156,07" className="campo !w-48" required />
               <input name="data" type="date" defaultValue={hojeSP()} className="campo !w-auto" />
               <button className="btn-sec">Ajustar saldo</button>
             </form>
@@ -179,6 +181,9 @@ export default async function Lancamentos({ searchParams }: {
             saídas <b className="text-red-700">{brl(totalSaidas)}</b>{totalEntradas > 0 && <> · entradas <b className="text-green-700">{brl(totalEntradas)}</b></>}
             {" "}<Link href={link("") + "#lista"} className="underline text-gray-500">limpar filtro</Link>
           </p>
+        )}
+        {onde === "dinheiro" && !saldoFiltro && (
+          <p className="mt-2 text-sm text-gray-600">💵 Para ver o saldo em dinheiro, conte quanto tem na carteira e informe em “💰 Saldo das contas: como funciona / ajustar” (acima), escolhendo 💵 Dinheiro.</p>
         )}
         {saldoFiltro && (
           <div className="mt-2 rounded-lg bg-gray-50 border p-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">

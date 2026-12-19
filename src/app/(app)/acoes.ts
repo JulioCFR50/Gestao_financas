@@ -234,7 +234,7 @@ export async function ajustarSaldo(form: FormData) {
   const valor = Number(String(form.get("saldo") ?? "").replace(/\./g, "").replace(",", "."));
   const data = String(form.get("data") || hojeSP());
   const voltar = String(form.get("voltar") || "/lancamentos");
-  if (!["bradesco", "flash"].includes(conta) || !Number.isFinite(valor) || !/^\d{4}-\d{2}-\d{2}$/.test(data))
+  if (!["bradesco", "flash", "dinheiro"].includes(conta) || !Number.isFinite(valor) || !/^\d{4}-\d{2}-\d{2}$/.test(data))
     redirect(`${voltar}${voltar.includes("?") ? "&" : "?"}erro=${encodeURIComponent("Saldo inválido")}`);
   await q(`INSERT INTO saldos (conta, saldo, data, origem) VALUES ($1,$2,$3,'manual')
            ON CONFLICT (conta) DO UPDATE SET saldo=EXCLUDED.saldo, data=EXCLUDED.data, origem='manual', atualizado=now()`, [conta, valor, data]);

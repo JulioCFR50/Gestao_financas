@@ -677,6 +677,12 @@ async function montarPrevia(brutas: Bruta[], info: InfoFatura, destino: Destino)
       linha.motivo = `crédito do mês seguinte: conta nas entradas de ${["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][m % 12]}/${m === 12 ? a + 1 : a}`;
     }
 
+    // saque no caixa: o dinheiro vai para a carteira (💵 Dinheiro), não é gasto ainda
+    if (destino.tipo === "conta" && !entrada && /^SAQUE/.test(semAcento(descricao).toUpperCase())) {
+      linha.tipo = "Transferência"; linha.categoria = casarCategoria("Transferência", cats) || linha.categoria;
+      linha.motivo = "🔁 saque: o dinheiro vai para 💵 Dinheiro (o gasto entra quando você lançar o que comprou)";
+    }
+
     // Pix para uma conta sua (mesmo nome do dono da conta): dinheiro mudando de lugar, não é gasto
     if (destino.tipo === "conta" && b.proprio) {
       if (!entrada) {
