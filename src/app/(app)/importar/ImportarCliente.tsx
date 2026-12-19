@@ -208,9 +208,18 @@ export default function ImportarCliente({ cartoes, categorias }: Props) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button className="btn" disabled={gravando || marcadas.length === 0}>
-              {gravando ? "Gravando…" : `Importar ${marcadas.length} lançamento(s)`}
-            </button>
+            {(() => {
+              // pagamentos da fatura: mesmo sem nada novo para importar, vale gravar para transformar o Pix do banco em Transferência
+              const nPag = linhas.filter((l) => l.transfId).length;
+              const nGuardar = linhas.filter((l) => l.pagFatura).length;
+              return (
+                <button className="btn" disabled={gravando || (marcadas.length === 0 && nGuardar === 0)}>
+                  {gravando ? "Gravando…"
+                    : marcadas.length > 0 ? `Importar ${marcadas.length} lançamento(s)${nPag ? ` e acertar ${nPag} Pix` : ""}`
+                    : nPag ? `Acertar ${nPag} Pix de pagamento (virar 🔁 Transferência)` : "Guardar os pagamentos desta fatura"}
+                </button>
+              );
+            })()}
             <span className="text-xs text-gray-500">
               Compras parceladas viram uma compra parcelada completa (o site distribui as parcelas nos meses). No extrato da conta,
               desmarque pagamentos de fatura de cartão e transferências entre suas próprias contas, para não contar duas vezes.
