@@ -1,11 +1,14 @@
 import { excluirPatrimonio, salvarPatrimonio } from "../acoes";
 import { brl, GRUPOS_PATRIMONIO, patrimonio } from "@/lib/financas";
+import { listarFinanciamentos } from "@/lib/financiamentos";
 
 export const dynamic = "force-dynamic";
 
 export default async function Patrimonio({ searchParams }: { searchParams: Promise<{ editar?: string }> }) {
   const sp = await searchParams;
-  const itens = await patrimonio();
+  const [itens, fins] = await Promise.all([patrimonio(), listarFinanciamentos()]);
+  const dividas = fins.filter((f) => f.restantes > 0);
+  const totalDivida = dividas.reduce((s, f) => s + f.falta, 0);
   const ed = itens.find((i) => i.id === Number(sp.editar));
   const totalGrupo = (g: string) => itens.filter((i) => i.grupo === g).reduce((s, i) => s + i.valor, 0);
   const total = itens.reduce((s, i) => s + i.valor, 0);
@@ -18,6 +21,7 @@ export default async function Patrimonio({ searchParams }: { searchParams: Promi
         <div className="rounded-2xl p-4 text-white bg-[#1f232b] col-span-2 lg:col-span-1">
           <div className="text-sm opacity-90">Patrimônio total</div>
           <div className="text-xl font-bold">{brl(total)}</div>
+          {totalDivida > 0 && <div className="text-xs opacity-80 mt-1">menos dívidas: {brl(total - totalDivida)}</div>}
         </div>
         {Object.entries(GRUPOS_PATRIMONIO).map(([g, def]) => (
           <div key={g} className="card p-4">
@@ -26,6 +30,21 @@ export default async function Patrimonio({ searchParams }: { searchParams: Promi
           </div>
         ))}
       </section>
+
+      {dividas.length > 0 && (
+        <section className="card p-4 space-y-2">
+          <h2 className="font-semibold text-lg">🏍️ Dívidas (financiamentos)</h2>
+          <table className="w-full text-sm">
+            <tbody className="divide-y">
+              {dividas.map((f) => (
+                <tr key={f.id}><td className="p-2">{f.descricao}<div className="text-xs text-gray-500">{f.restantes} parcela(s) de {brl(f.valor)}</div></td>
+                  <td className="p-2 text-right text-red-700 whitespace-nowrap">-{brl(f.falta)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-xs text-gray-500">Soma das parcelas que faltam (sem desconto de juros por quitar antes). Detalhes em <a href="/financiamentos" className="underline">🏍️ Financiamentos</a>.</p>
+        </section>
+      )}
 
       {Object.entries(GRUPOS_PATRIMONIO).map(([g, def]) => {
         const lista = itens.filter((i) => i.grupo === g);

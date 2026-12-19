@@ -10,6 +10,7 @@ const SECOES: { id: string; titulo: string }[] = [
   { id: "lancamentos", titulo: "Lançamentos" },
   { id: "importar", titulo: "Importar" },
   { id: "fixos", titulo: "Fixos" },
+  { id: "financiamentos", titulo: "Financiamentos" },
   { id: "cobrancas", titulo: "Cobranças" },
   { id: "cartoes", titulo: "Cartões e faturas" },
   { id: "orcamento", titulo: "Orçamento" },
@@ -29,6 +30,7 @@ const NOVIDADES: { data: string; itens: React.ReactNode[] }[] = [
   {
     data: "18/12/2026",
     itens: [
+      <><b>🏍️ Financiamentos:</b> tela nova para moto, carro ou empréstimo. Envie o PDF do boleto e o site lê banco, contrato, valor, vencimento e “parcela 6 de 48”. Depois mostra quantas parcelas já foram pagas, quanto falta e quando termina. A parcela entra sozinha nos Lançamentos de cada mês, o extrato do Bradesco confirma o pagamento, e a dívida aparece em Patrimônio.</>,
       <><b>➕ Mais cartões:</b> em Cartões, “Adicionar cartão” cria o próximo (Cartão 07, 08…). Ele aparece no site, nas importações e no app (versão 1.5).</>,
       <><b>Fatura do Mercado Pago em PDF:</b> importe o PDF da fatura (um arquivo só por mês). As parcelas caem nos meses certos e o fechamento e o vencimento são lidos do próprio PDF.</>,
       <><b>🤝 Cobranças:</b> marque compras feitas para outras pessoas (“Comprei para”). O painel avisa um dia antes e no dia do vencimento da fatura, com botão de cobrança no WhatsApp e controle de “Recebi”.</>,
@@ -161,6 +163,17 @@ export default function Ajuda() {
           <li><b>Quando cai:</b> num dia do mês (ex.: dia 20) ou no <b>Nº dia útil</b> (ex.: 5º dia útil, sem sábados, domingos e feriados nacionais).</li>
           <li><b>Valor que muda todo mês</b> (salário): cadastre o valor de costume. O contracheque ou o extrato confirmam o valor real de cada mês, e desmarcar e marcar o “pago” não perde esse valor.</li>
           <li>Para parar um fixo sem perder o histórico, preencha “Termina em”. Excluir apaga de todos os meses.</li>
+        </ul>
+      </Secao>
+
+      <Secao id="financiamentos" titulo="🏍️ Financiamentos (moto, carro, empréstimo)" link="/financiamentos">
+        <p>Para dívidas pagas em <b>parcelas fixas todo mês</b>, por boleto ou débito.</p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li><b>Cadastrar pelo boleto:</b> envie o PDF do boleto (o que diz “Parcela 6 de 48”). O site preenche banco, contrato, valor, dia do vencimento e parcelas, e você só dá um nome (ex.: “Moto”). O PDF fica guardado em 📎 Documentos.</li>
+          <li><b>Parcela nº / vence no mês:</b> se for cadastrar à mão, informe uma parcela e o mês em que ela vence (ex.: parcela 6 em 12/2026). As anteriores contam como pagas.</li>
+          <li><b>Todo mês</b> a parcela aparece em Lançamentos (com “parcela 7 de 48”). Ao importar o extrato do Bradesco, o pagamento confirma a parcela sozinho, sem lançar em dobro. Se pagou de outro jeito, marque ✓ pago.</li>
+          <li>A tela mostra a barra de progresso, quanto falta pagar, quando termina e avisa se alguma parcela venceu sem “pago”. Em 💰 Patrimônio, o que falta aparece como dívida.</li>
+          <li><b>🏁 Encerrar:</b> quitou antes ou vendeu? As parcelas param de aparecer a partir do mês seguinte, e o histórico fica.</li>
         </ul>
       </Secao>
 

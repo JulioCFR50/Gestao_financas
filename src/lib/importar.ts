@@ -471,6 +471,8 @@ export async function prepararPrevia(nomeArquivo: string, buf: ArrayBuffer, dest
   if (nome.endsWith(".pdf")) {
     textoPdf = await textoDoPdf(buf);
     const ehFaturaMP = /Detalhes de consumo/i.test(textoPdf) && /(Mercado ?Pago|Movimentações na fatura)/i.test(textoPdf);
+    if (!ehFaturaMP && /Parcela\s+\d+\s*(de|\/)\s*\d+/i.test(textoPdf) && /Benefici[aá]rio|Pagador/i.test(textoPdf))
+      throw new Error("Esse PDF é o boleto de um financiamento. Cadastre em 🏍️ Financiamentos → “Cadastrar pelo boleto”: lá o site lê o boleto e passa a acompanhar as parcelas.");
     if (!ehFaturaMP) return previaContracheque(buf, destino.tipo === "conta" ? destino.forma : "Débito");
     if (destino.tipo !== "cartao") throw new Error("Essa é a fatura do cartão Mercado Pago: em “Esse arquivo é de”, escolha o cartão do Mercado Pago.");
   }

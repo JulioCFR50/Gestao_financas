@@ -303,7 +303,16 @@ export type Fixo = {
   categoria: string; forma: string; obs: string; inicio: string; fim: string | null;
   /** Quando preenchido, o fixo cai no N-ésimo dia útil do mês (e "dia" é ignorado) */
   dia_util: number | null;
+  /** Financiamento: total de parcelas, nº da parcela no mês de início e nº do contrato */
+  parcelas?: number | null; parcela_inicio?: number | null; contrato?: string | null;
 };
+
+/** Nº da parcela do financiamento que vence naquele mês (null se não for financiamento). */
+export function parcelaNoMes(f: Pick<Fixo, "inicio" | "parcelas" | "parcela_inicio">, ano: number, mes: number) {
+  if (!f.parcelas || !f.parcela_inicio) return null;
+  const [a0, m0] = f.inicio.split("-").map(Number);
+  return f.parcela_inicio + (ano * 12 + mes) - (a0 * 12 + m0);
+}
 
 /** fixo_id|AAAA-MM → valor confirmado naquele mês (null = marcado como pago, sem valor) */
 export type PagosFixos = Map<string, number | null>;
@@ -349,7 +358,8 @@ const ultimoDia = (ano: number, mes: number) => new Date(ano, mes, 0).getDate();
 export async function fixos(): Promise<Fixo[]> {
   return (await q(
     `SELECT id, descricao, dia, dia_util, tipo, valor::float AS valor, categoria, forma, obs,
-            to_char(inicio,'YYYY-MM-DD') AS inicio, to_char(fim,'YYYY-MM-DD') AS fim
+            to_char(inicio,'YYYY-MM-DD') AS inicio, to_char(fim,'YYYY-MM-DD') AS fim,
+            parcelas, parcela_inicio, contrato
        FROM fixos ORDER BY dia, id`
   )) as Fixo[];
 }
@@ -366,11 +376,13 @@ export function fixosComoLancamentos(lista: Fixo[], pagos: PagosFixos, ano: numb
   const chave = chaveMes(ano, mes);
   return lista.filter((f) => fixoValeNoMes(f, ano, mes)).map((f) => {
     const real = pagos.get(`${f.id}|${chave}`);
+    const np = parcelaNoMes(f, ano, mes);
+    const obsBase = np ? [`parcela ${np} de ${f.parcelas}`, f.obs].filter(Boolean).join(" · ") : f.obs;
     return {
       id: -f.id, fixoId: f.id,
       data: `${chave}-${String(diaDoFixo(f, ano, mes)).padStart(2, "0")}`,
       descricao: f.descricao, tipo: f.tipo, valor: real ?? f.valor, categoria: f.categoria,
-      forma: f.forma, obs: real != null && Math.abs(real - f.valor) > 0.009 ? [f.obs, `previsto ${brl(f.valor)}`].filter(Boolean).join(" · ") : f.obs,
+      forma: f.forma, obs: real != null && Math.abs(real - f.valor) > 0.009 ? [obsBase, `previsto ${brl(f.valor)}`].filter(Boolean).join(" · ") : obsBase,
       pago: pagos.has(`${f.id}|${chave}`), meta_id: null,
     };
   });

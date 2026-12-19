@@ -107,6 +107,7 @@ npm run dev                  # http://localhost:3000
 ## Histórico de atualizações
 
 **18/12/2026**
+- **Financiamentos** (`/financiamentos`): leitura do boleto em PDF (linha digitável + “Parcela N de M”), progresso, saldo devedor e encerramento. É um fixo com `parcelas`, `parcela_inicio` e `contrato` (esquema 12). Pagamentos já lançados viram parcela paga, e a dívida aparece em Patrimônio.
 - Cadastro de **mais cartões** (Adicionar/Remover em Cartões) e app Android **1.5** com a lista de cartões vinda do site.
 - Importação da fatura do **Mercado Pago (PDF)**, com fechamento e vencimento lidos do arquivo.
 - **Cobranças** (“Comprei para”): vencimento pela fatura do cartão, aviso no painel 1 dia antes e no dia, botão de WhatsApp e “Recebi”.

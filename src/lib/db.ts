@@ -120,7 +120,7 @@ const CARTOES: [number, string, number, number | null, string][] = [
  * Versão das tabelas. Sempre que mudar algo em criar() (tabela ou coluna nova), AUMENTE este número:
  * assim o site roda os comandos abaixo uma vez e, nas próximas partidas, pula direto (1 consulta em vez de ~30).
  */
-const ESQUEMA = 11;
+const ESQUEMA = 12;
 
 async function criar() {
   const s = sql();
@@ -237,6 +237,10 @@ async function criar() {
   await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS dia_util INT`);
   // Valor que realmente entrou/saiu naquele mês (vem da importação do extrato)
   await s.query(`ALTER TABLE fixos_pagos ADD COLUMN IF NOT EXISTS valor NUMERIC(12,2)`);
+  // Financiamentos (moto, carro…): o fixo sabe quantas parcelas tem e qual é o nº da parcela no mês de início
+  await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS parcelas INT`);
+  await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS parcela_inicio INT`);
+  await s.query(`ALTER TABLE fixos ADD COLUMN IF NOT EXISTS contrato TEXT`);
   // ---- Melhoria 3 ----
   await s.query(`ALTER TABLE parcelados ADD COLUMN IF NOT EXISTS categoria TEXT NOT NULL DEFAULT ''`);
   // Limite mensal de gastos por categoria (vale para todos os meses)

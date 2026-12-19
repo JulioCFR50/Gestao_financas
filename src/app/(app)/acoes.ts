@@ -133,6 +133,7 @@ export async function excluirFixo(form: FormData) {
   await exigirLogin();
   await q(`DELETE FROM fixos WHERE id=$1`, [Number(form.get("id"))]);
   revalidatePath("/fixos");
+  revalidatePath("/financiamentos");
   revalidatePath("/");
 }
 
@@ -147,6 +148,7 @@ export async function alternarFixoPago(form: FormData) {
            ON CONFLICT (fixo_id, mes) DO UPDATE SET pago = NOT fixos_pagos.pago`, [id, mes]);
   await q(`DELETE FROM fixos_pagos WHERE fixo_id=$1 AND mes=$2 AND NOT pago AND valor IS NULL`, [id, mes]);
   revalidatePath("/lancamentos");
+  revalidatePath("/financiamentos");
 }
 
 export async function salvarMeta(form: FormData) {

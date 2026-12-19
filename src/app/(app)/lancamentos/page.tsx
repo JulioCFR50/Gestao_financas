@@ -170,7 +170,8 @@ export default async function Lancamentos({ searchParams }: {
                 <tr key={f.id}>
                   <td className="p-3">{f.data.slice(8, 10)}</td>
                   <td className="p-3">{f.descricao}{(() => { const d = docDoFixo(f.descricao, f.tipo); return d
-                    ? <a href={`/api/documentos/${d.id}`} target="_blank" title={`Contracheque ${d.competencia.split("-").reverse().join("/")}`} className="ml-2 text-xs text-[#147a3d] underline whitespace-nowrap">📎 contracheque</a> : null; })()}</td>
+                    ? <a href={`/api/documentos/${d.id}`} target="_blank" title={`Contracheque ${d.competencia.split("-").reverse().join("/")}`} className="ml-2 text-xs text-[#147a3d] underline whitespace-nowrap">📎 contracheque</a> : null; })()}
+                    {f.obs && <div className="text-xs text-gray-400">{f.obs}</div>}</td>
                   <td className="p-3">{f.tipo}</td>
                   <td className="p-3"><FormaPag forma={f.forma} cards={cards} /></td>
                   <td className={`p-3 text-right whitespace-nowrap ${f.tipo === "Renda" ? "text-green-700" : ""}`}>{brl(f.valor)}</td>

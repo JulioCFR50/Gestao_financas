@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { q } from "./db";
 
-export const TIPOS_DOC = ["Contracheque", "Informe de rendimentos", "Comprovante", "Outro"];
+export const TIPOS_DOC = ["Contracheque", "Boleto", "Informe de rendimentos", "Comprovante", "Outro"];
 export const LIMITE_DOC = 5 * 1024 * 1024;
 
 export type Documento = {
