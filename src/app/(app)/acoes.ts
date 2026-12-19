@@ -83,12 +83,59 @@ export async function salvarRenda(form: FormData) {
   revalidatePath("/cartoes");
 }
 
+/** Emoji sugerido para uma categoria escrita sem emoji (ex.: "Internet" → "🌐 Internet"). */
+const EMOJIS: [RegExp, string][] = [
+  [/internet|wi-?fi|telefone|celular|claro|vivo|tim\b/, "🌐"], [/luz|energia/, "💡"], [/agua/, "💧"], [/gas\b|botij/, "🔥"],
+  [/aluguel|moradia|casa|condom/, "🏠"], [/mercado|supermerc|feira/, "🛒"], [/farm|remedio|saude|medic/, "💊"],
+  [/academia|esporte|treino/, "🏋️"], [/moto|carro|veic|oficina|pneu/, "🏍️"], [/combust|gasolina|posto/, "⛽"],
+  [/uber|99|onibus|transporte|passagem/, "🚌"], [/escola|curso|faculdade|educa|livro/, "🎓"], [/pet|cachorro|gato|racao/, "🐶"],
+  [/roupa|calcad|sapato/, "👚"], [/beleza|salao|barbear|cabelo/, "💅"], [/lazer|cinema|show|viage|passeio/, "🏖️"],
+  [/restaurante|lanche|comida|ifood|delivery|padaria/, "🍽️"], [/assinatura|streaming|netflix|spotify/, "🎬"],
+  [/presente|aniversario/, "🎁"], [/igreja|dizimo|doac|oferta/, "🤲"], [/invest|poupan|reserva|caixinha/, "📈"],
+  [/divida|emprest|financ|parcela/, "🤝"], [/salario|renda|receita|extra/, "💸"], [/filho|crianca|bebe|escola/, "🧸"],
+  [/imposto|ipva|iptu|taxa|multa/, "🧾"], [/eletron|computador|notebook|games?|jogo/, "📱"],
+];
+function comEmoji(nome: string) {
+  const t = nome.trim();
+  if (/^\p{Extended_Pictographic}/u.test(t)) return t;
+  const base = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return `${EMOJIS.find(([re]) => re.test(base))?.[1] ?? "🏷️"} ${t}`;
+}
+
 export async function adicionarCategoria(form: FormData) {
   await exigirLogin();
   const nome = String(form.get("nome") ?? "").trim();
   if (nome) await q(`INSERT INTO categorias (nome, descricao) VALUES ($1,$2) ON CONFLICT (nome) DO NOTHING`,
-    [nome, String(form.get("descricao") ?? "").trim()]);
+    [comEmoji(nome).slice(0, 60), String(form.get("descricao") ?? "").trim()]);
   revalidatePath("/categorias");
+}
+
+/** Renomeia a categoria e leva o nome novo para tudo que já usa a antiga (lançamentos, fixos, parcelas, orçamento). */
+export async function editarCategoria(form: FormData) {
+  await exigirLogin();
+  const id = Number(form.get("id"));
+  const nome = comEmoji(String(form.get("nome") ?? "")).slice(0, 60);
+  const descricao = String(form.get("descricao") ?? "").trim();
+  const [atual] = await q<{ nome: string }>(`SELECT nome FROM categorias WHERE id=$1`, [id]);
+  if (!atual || !nome.replace(/^\S+\s*/, "")) redirect("/categorias?erro=" + encodeURIComponent("Preencha o nome"));
+  if (nome !== atual.nome) {
+    const [ja] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM categorias WHERE nome=$1 AND id<>$2`, [nome, id]);
+    if (ja.n) redirect("/categorias?erro=" + encodeURIComponent(`Já existe a categoria “${nome}”`));
+  }
+  const { transacao } = await import("@/lib/db");
+  const velho = atual.nome;
+  await transacao([
+    { text: `UPDATE categorias SET nome=$2, descricao=$3 WHERE id=$1`, params: [id, nome, descricao] },
+    ...(nome !== velho ? [
+      { text: `UPDATE lancamentos SET categoria=$2 WHERE categoria=$1`, params: [velho, nome] },
+      { text: `UPDATE parcelados SET categoria=$2 WHERE categoria=$1`, params: [velho, nome] },
+      { text: `UPDATE fixos SET categoria=$2 WHERE categoria=$1`, params: [velho, nome] },
+      { text: `UPDATE orcamentos SET categoria=$2 WHERE categoria=$1`, params: [velho, nome] },
+      { text: `UPDATE regras_categoria SET categoria=$2 WHERE categoria=$1`, params: [velho, nome] },
+    ] : []),
+  ]);
+  for (const p of ["/categorias", "/", "/lancamentos", "/fixos", "/orcamento", "/busca"]) revalidatePath(p);
+  redirect("/categorias?ok=1");
 }
 
 export async function excluirCategoria(form: FormData) {
